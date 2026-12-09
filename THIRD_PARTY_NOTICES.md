@@ -10,10 +10,10 @@ It uses the components below. Versions come from [`gradle/libs.versions.toml`](g
 | AndroidX (Compose BoM, Material 3, Activity, Lifecycle, WorkManager, DataStore, AppCompat) | see catalog (Compose BoM 2026.09.00, WorkManager 2.12.0) | Apache-2.0 |
 | Kotlin, kotlinx.coroutines | 2.4.21 / 1.11.0 | Apache-2.0 |
 | OkHttp | 5.5.1 | Apache-2.0 |
-| LiteRT-LM (`litertlm-android`) | 0.18.1 | Apache-2.0 |
+| LiteRT-LM (`litertlm-android`) | 0.20.1 | Apache-2.0 |
 | MediaPipe Tasks Decision (`com.google.mediapipe:tasks-decision`, with `tasks-core`) | 1.3.0 | Apache-2.0 |
-| LiteRT (`litert`, `litert-gpu`) | 2.3.2 | Apache-2.0 |
-| LiteRT NPU runtimes (`litert-npu-runtime-google-tensor`, `-qualcomm`, `-mediatek`; dispatch libraries only) | 2.3.2 | Apache-2.0 |
+| LiteRT (`litert`, `litert-gpu`) | 2.4.1 | Apache-2.0 |
+| LiteRT NPU runtimes (`litert-npu-runtime-google-tensor`, `-qualcomm`, `-mediatek`; dispatch libraries only) | 2.4.1 | Apache-2.0 |
 | sherpa-onnx (AAR, downloaded by `scripts/fetch-sherpa-onnx.sh`, not committed) | 2.0.1 | Apache-2.0 |
 | Apache Commons Compress | 1.28.0 | Apache-2.0 |
 | ML Kit Face Detection (bundled model) | 16.1.7 | [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms) (proprietary; fetched through Gradle, not redistributed in this repository) |
@@ -21,7 +21,7 @@ It uses the components below. Versions come from [`gradle/libs.versions.toml`](g
 | ONNX Runtime C API headers (`app/src/main/cpp/include/onnxruntime`, v1.28.0; the runtime itself comes with sherpa-onnx) | 1.28.0 | MIT |
 | ML Kit Text Recognition (Korean) | 16.0.1 | [ML Kit Terms of Service](https://developers.google.com/ml-kit/terms) (proprietary; fetched through Gradle, not redistributed in this repository) |
 
-Downloaded at run time, not in the APK or this repository: Qualcomm QNN runtime (`com.qualcomm.qti:qnn-runtime` 2.51.0 from Maven Central), only on Snapdragon phones with an NPU build, under the [Qualcomm AI Hub Model License](https://softwarecenter.qualcomm.com/api/download/software/licenses/ai_model_hub/v1/LICENSE.pdf) stated in its POM.
+Downloaded at run time, not in the APK or this repository: Qualcomm QNN runtime (`com.qualcomm.qti:qnn-runtime` 2.52.0 from Maven Central), only on Snapdragon phones with an NPU build, under the [Qualcomm AI Hub Model License](https://softwarecenter.qualcomm.com/api/download/software/licenses/ai_model_hub/v1/LICENSE.pdf) stated in its POM.
 
 The client SDK (`:sdk`) uses only kotlinx.coroutines and the Android framework.
 

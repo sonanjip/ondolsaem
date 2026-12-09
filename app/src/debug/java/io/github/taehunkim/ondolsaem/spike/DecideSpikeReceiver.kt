@@ -43,6 +43,7 @@ class DecideSpikeReceiver : BroadcastReceiver() {
             try {
                 when {
                     intent.getBooleanExtra("jsoncheck", false) -> jsonCheck(context, args)
+                    intent.getBooleanExtra("d1check", false) -> d1Check(context)
                     intent.getBooleanExtra("json", false) -> jsonProbe(context, args)
                     else -> Bench(context, args).run()
                 }
@@ -153,6 +154,23 @@ class DecideSpikeReceiver : BroadcastReceiver() {
             }
             Log.i(TAG, "${a.name} done")
         }
+    }
+
+    /** d1-Omni: 20 questions in one call (it read 16 per pass and answered 0 for the rest), and a long text. */
+    private fun d1Check(context: Context) {
+        val d = io.github.taehunkim.ondolsaem.engine.LiteRtDecider("d1-omni-2b", File(context.filesDir, "models/d1-omni-2b"))
+        d.use {
+            val topics = listOf("영수증", "여행", "업무", "요리", "운동", "건강", "가족", "공부", "음악", "영화", "쇼핑", "자동차", "날씨", "반려동물", "독서", "게임", "투자", "부동산", "육아", "취미")
+            val hs = topics.map { Decisions.hypothesis(it) }
+            var t = System.nanoTime()
+            val p = d.entail("김밥천국 강남점 카드 결제 영수증 합계 12,000원", hs)
+            Log.i(TAG, "d1 20 questions ${ms(t)} ms: " + topics.zip(p.toList()).joinToString { (k, v) -> "$k=%.2f".format(v) })
+            t = System.nanoTime()
+            val long = "회의록: 신규 기능 출시 일정과 담당자를 정했다. " + "다음 분기 로드맵과 예산을 검토했다. ".repeat(400)
+            val q = d.entail(long, listOf(Decisions.hypothesis("업무"), Decisions.hypothesis("요리")))
+            Log.i(TAG, "d1 long text ${ms(t)} ms: 업무=%.2f 요리=%.2f".format(q[0], q[1]))
+        }
+        Log.i(TAG, "d1check done")
     }
 
     /** Typed evaluate against evaluateJson for the same questions, and which score fields evaluateJson takes. */

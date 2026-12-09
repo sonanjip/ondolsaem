@@ -31,16 +31,26 @@ class NpuRuntime(
 
     /** The library folder for [device], or null while the Qualcomm runtime is not installed. */
     fun libDir(device: NpuDevice): String? = when (device.vendor) {
-        NpuVendor.QUALCOMM -> qnnDir(device).takeIf { File(it, DONE).exists() }?.absolutePath
+        NpuVendor.QUALCOMM -> qnnDir(device).takeIf { File(it, DONE).exists() }?.let { dir ->
+            runCatching { refreshDispatch(dir, DISPATCH); dir.absolutePath }
+                .onFailure { Log.w(TAG, "no NPU dispatch library for ${device.vendor}", it) }.getOrNull()
+        }
         else -> runCatching {
-            val name = dispatchLibrary(device.vendor)
             val dir = File(root, device.vendor.name.lowercase()).apply { mkdirs() }
-            val src = File(context.applicationInfo.nativeLibraryDir, name)
-            val dst = File(dir, name)
-            // refreshed after an app update (the APK's copy may change)
-            if (!dst.exists() || dst.length() != src.length() || dst.lastModified() < src.lastModified()) src.copyTo(dst, overwrite = true)
+            refreshDispatch(dir, dispatchLibrary(device.vendor))
             dir.absolutePath
         }.onFailure { Log.w(TAG, "no NPU dispatch library for ${device.vendor}", it) }.getOrNull()
+    }
+
+    /**
+     * Copies the APK's dispatch library [name] into [dir] when missing or changed: after an app update the copy must
+     * match the LiteRT in the APK (2.3 and 2.4 dispatch libraries are not interchangeable), including the copy next to
+     * an already installed QNN runtime.
+     */
+    private fun refreshDispatch(dir: File, name: String) {
+        val src = File(context.applicationInfo.nativeLibraryDir, name)
+        val dst = File(dir, name)
+        if (!dst.exists() || dst.length() != src.length() || dst.lastModified() < src.lastModified()) src.copyTo(dst, overwrite = true)
     }
 
     /** Bytes kept on the phone for [device]'s runtime (0 when it needs none or it is not installed). */
@@ -82,11 +92,11 @@ class NpuRuntime(
 
     companion object {
         private const val TAG = "OndolSaem.Npu"
-        const val QNN_VERSION = "2.51.0"
+        const val QNN_VERSION = "2.52.0"
         const val QNN_URL = "https://repo1.maven.org/maven2/com/qualcomm/qti/qnn-runtime/$QNN_VERSION/qnn-runtime-$QNN_VERSION.aar"
-        const val QNN_SHA256 = "6388face1d5aa5e8958d745e5a547e92b5bec6fc332dfb1b438b1e17ffa02861"
+        const val QNN_SHA256 = "02fb79bc70368e86a27c4d26f54cb030f51575f18ee1cc9bd5f2fdf195b30f6c"
         /** Download size of the QNN runtime AAR. */
-        const val QNN_DOWNLOAD_BYTES = 75_297_348L
+        const val QNN_DOWNLOAD_BYTES = 82_248_067L
         const val DISPATCH = "libLiteRtDispatch_Qualcomm.so"
 
         fun dispatchLibrary(vendor: NpuVendor) = when (vendor) {

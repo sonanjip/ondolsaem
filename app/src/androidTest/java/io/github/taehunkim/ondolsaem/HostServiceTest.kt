@@ -252,7 +252,8 @@ class HostServiceTest {
         val p = client.entail("a note about travel", listOf("This text is about travel.", "This text is about cooking."))
         assertArrayEquals(floatArrayOf(0.9f, 0.1f), p, 1e-6f)
         assertEquals(0, client.entail("x", emptyList()).size)
-        assertEquals("nli-mdeberta-v3-w8", client.activeModel(Categories.DECISION)!!.id)
+        // whichever decision model the phone has chosen (the test does not change it)
+        assertEquals(container.settings.activeModelId(Categories.DECISION).first(), client.activeModel(Categories.DECISION)!!.id)
     }
 
     @Test fun decisionsImageAnswersPerHypothesis() = runBlocking {

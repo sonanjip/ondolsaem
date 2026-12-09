@@ -81,8 +81,8 @@ class EmbeddingGemma2Embedder private constructor(
                 Build.HARDWARE.contains("goldfish")
 
         /**
-         * Loads the model (can take ~10s; call off the main thread). With [npu], its NPU build first (vision and, on
-         * the 740M, audio on the NPU too, else audio on the CPU); then the GPU on real devices, the CPU otherwise (or
+         * Loads the model (can take ~10s; call off the main thread). With [npu], its NPU build first (vision on the NPU; on
+         * the 740M audio on the CPU, which LiteRT-LM 0.20 requires); then the GPU on real devices, the CPU otherwise (or
          * 2 CPU threads when [lowPower], which skips the NPU).
          */
         suspend fun load(
@@ -94,7 +94,8 @@ class EmbeddingGemma2Embedder private constructor(
             val audio = modelId == "eg2-740m" // only the 740M build has an audio encoder
             val npuTries = if (npu == null || lowPower) emptyList() else {
                 val b = { Backend.NPU(nativeLibraryDir = npu.libDir) }
-                listOfNotNull(Attempt(npu.file, b, b, if (audio) b else null), if (audio) Attempt(npu.file, b, b, { Backend.CPU() }) else null)
+                // LiteRT-LM 0.20 refuses the audio encoder on the NPU ("Model requires one of [cpu,gpu]")
+                listOf(Attempt(npu.file, b, b, if (audio) ({ Backend.CPU() }) else null))
             }
             val plain = (if (lowPower) listOf({ Backend.CPU(threadCount = LOW_POWER_THREADS) })
                 else if (isEmulator) listOf({ Backend.CPU() }) else listOf({ Backend.GPU() }, { Backend.CPU() }))
