@@ -63,7 +63,7 @@ class HostServiceTest {
     private val runtime get() = container.runtime
     private lateinit var client: OndolSaemClient
 
-    private class FakeEmbedder(override val modelId: String) : Embedder {
+    private class FakeEmbedder(override val modelId: String, override val backend: String = "") : Embedder {
         var closed = false
         override suspend fun embedImage(jpeg: ByteArray) = floatArrayOf(jpeg.size.toFloat(), jpeg.last().toFloat())
         override suspend fun embedDocument(text: String, title: String?) = floatArrayOf(2f, text.length.toFloat())
@@ -113,10 +113,11 @@ class HostServiceTest {
     private lateinit var embedder: FakeEmbedder
     private val chat = FakeChat()
     private var embedLoads = 0
+    private var embedBackend = ""
 
     @Before fun setUp() = runBlocking {
         runtime.readyOverride = { true }
-        runtime.embedderFactory = { spec, _, _ -> embedLoads++; FakeEmbedder(spec.id).also { embedder = it } }
+        runtime.embedderFactory = { spec, _, _ -> embedLoads++; FakeEmbedder(spec.id, embedBackend).also { embedder = it } }
         runtime.chatFactory = { _, _, _, _ -> chat }
         runtime.ocrFactory = { spec -> object : OcrEngine {
             override val modelId = spec.id
@@ -177,6 +178,14 @@ class HostServiceTest {
         val d = client.embedDocument("abc", "t")
         assertArrayEquals(floatArrayOf(2f, 3f), d.vector, 0f)
         assertEquals("loaded once for both calls", 1, embedLoads)
+    }
+
+    @Test fun npuVectorsAreAnotherVersion() = runBlocking {
+        embedBackend = "NPU"
+        val q = client.embedQuery("hello")
+        assertEquals("eg2-740m", q.modelId)
+        assertEquals(1 + io.github.taehunkim.ondolsaem.runtime.NPU_VERSION_OFFSET, q.modelVersion)
+        assertEquals("the loaded build decides", q.modelVersion, client.activeModel(Categories.EMBEDDING)!!.version)
     }
 
     @Test fun passesLargeInputsAsFileDescriptors() = runBlocking {

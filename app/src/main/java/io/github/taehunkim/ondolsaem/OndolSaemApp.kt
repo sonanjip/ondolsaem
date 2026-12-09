@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import io.github.taehunkim.ondolsaem.sdk.OndolSaem.Categories
 import kotlinx.coroutines.launch
 
 class HostContainer(val app: Application) {
@@ -77,19 +78,27 @@ class HostContainer(val app: Application) {
     suspend fun onNpuInstalled(id: String) {
         modelManager.refresh()
         val spec = ModelCatalog.byId(id) ?: return
-        if (settings.useNpu.first() && settings.activeModelId(spec.category).first() == id) runtime.resources[spec.category]?.trim()
+        runtime.resetNpuFallbacks()
+        if (settings.useNpu.first() && settings.activeModelId(spec.category).first() == id) {
+            runtime.resources[spec.category]?.trim()
+            if (spec.category == Categories.EMBEDDING) notifier.notify(runtime.modelInfo(spec.category))
+        }
     }
 
     suspend fun deleteNpu(id: String) {
         val spec = ModelCatalog.byId(id) ?: return
-        if (settings.activeModelId(spec.category).first() == id) runtime.unload(spec.category)
+        val active = settings.activeModelId(spec.category).first() == id
+        if (active) runtime.unload(spec.category)
         modelManager.deleteNpu(id)
+        if (active && spec.category == Categories.EMBEDDING) notifier.notify(runtime.modelInfo(spec.category))
     }
 
     /** NPU on/off: loaded models move at their next use (those in use finish on the old backend). */
     suspend fun setUseNpu(on: Boolean) {
         settings.setUseNpu(on)
+        runtime.resetNpuFallbacks()
         runtime.resources.values.forEach { it.trim() }
+        notifier.notify(runtime.modelInfo(Categories.EMBEDDING))
     }
 
     suspend fun deleteModel(id: String) {

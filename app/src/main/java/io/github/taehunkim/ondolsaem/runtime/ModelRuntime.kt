@@ -41,6 +41,14 @@ class ModelNotReadyException(val category: String, message: String) : Exception(
  * Loads each category's active model on demand and unloads it by that category's [Residency]. One resident
  * model per category; changing the active model replaces it.
  */
+/** Backend name of an engine running on the NPU. */
+const val NPU_BACKEND = "NPU"
+
+/** Added to a model's version when its vectors come from the NPU build. */
+const val NPU_VERSION_OFFSET = 1000
+
+fun embeddingVersion(spec: ModelSpec?, onNpu: Boolean): Int = (spec?.version ?: 0) + if (onNpu) NPU_VERSION_OFFSET else 0
+
 class ModelRuntime(
     private val context: Context,
     private val manager: ModelManager,
@@ -143,6 +151,35 @@ class ModelRuntime(
     private fun effectiveContextTokens(spec: ModelSpec?, configured: Int): Int =
         Companion.effectiveContextTokens(spec, configured)
 
+    /** Models whose NPU build failed to load or run this process: they serve their CPU/GPU build. */
+    private val npuFellBack = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** After an NPU build or the NPU setting changed: try the NPU again. */
+    fun resetNpuFallbacks() = npuFellBack.clear()
+
+    /** Last embedding version that answered a request (null before the first). */
+    @Volatile private var servedEmbeddingVersion: Int? = null
+
+    /**
+     * The version an embedding answered with: NPU builds give other vectors than the CPU/GPU build (cosine 0.75-0.92
+     * on a Galaxy Z Fold7), so they are another version and clients re-index. True when it differs from the last one.
+     */
+    fun servedEmbedding(spec: ModelSpec?, embedder: Embedder, npuWanted: Boolean): Pair<Int, Boolean> {
+        val onNpu = embedder.backend == NPU_BACKEND
+        if (npuWanted && !onNpu && spec != null) npuFellBack.add(spec.id)
+        val v = embeddingVersion(spec, onNpu)
+        val before = servedEmbeddingVersion
+        servedEmbeddingVersion = v
+        return v to (before != null && before != v)
+    }
+
+    /** Whether the embedder of [spec] runs (or will run, when not loaded) on its NPU build. */
+    suspend fun embeddingOnNpu(spec: ModelSpec): Boolean {
+        var loaded: Boolean? = null
+        embedding.ifLoaded { loaded = it.backend == NPU_BACKEND }
+        return loaded ?: (npu(spec) != null && spec.id !in npuFellBack)
+    }
+
     /** What [category] serves right now (id empty when nothing is selected). */
     suspend fun modelInfo(category: String): ModelInfo {
         val spec = activeSpec(category)
@@ -150,7 +187,7 @@ class ModelRuntime(
             this.category = category
             id = spec?.id.orEmpty()
             displayName = spec?.displayName.orEmpty()
-            version = spec?.version ?: 0
+            version = if (category == Categories.EMBEDDING && spec != null) embeddingVersion(spec, embeddingOnNpu(spec)) else spec?.version ?: 0
             ready = usable(spec)
             audio = spec?.audio == true
             vision = spec?.vision == true
@@ -167,7 +204,7 @@ class ModelRuntime(
     suspend fun embedder(owner: String): Lease<Embedder> {
         val spec = requireSpec(Categories.EMBEDDING)
         val file = manager.file(spec) ?: File("")
-        val npu = npu(spec)
+        val npu = npu(spec)?.takeIf { spec.id !in npuFellBack }
         return embedding.acquire(spec.id + if (npu != null) "|npu" else "", owner) { embedderFactory(spec, file, npu) }
             ?: throw ModelNotReadyException(Categories.EMBEDDING, "unsupported embedding model ${spec.id}")
     }

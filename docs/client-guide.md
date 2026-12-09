@@ -35,7 +35,7 @@ if (client.supports(OndolSaem.Api.V6)) {
 
 - Faces (API 2): compare `vector`s with the cosine similarity (0.363 or more: likely the same person). Face vectors are biometric data; keep them on the device and let the user delete them.
 
-- Store `modelId` (and `modelVersion`) next to anything derived from a model. When it differs from `activeModel()` the data is stale.
+- Store `modelId` and `modelVersion` next to anything derived from a model. When either differs from `activeModel()` the data is stale. The version changes without a new id when the same model gives other outputs, for example embeddings from an NPU build (version + 1000): keying data on the id alone mixes vectors that cannot be compared.
 - React to model changes: collect `client.modelChanges` while running, and set `ModelChangedReceiver.handler` in `Application.onCreate` for changes while the app is not running (treat it as a hint and re-check `activeModel()`).
 - Errors: `HostUnavailableException` (`NOT_INSTALLED`, `NOT_ALLOWED`, `NOT_APPROVED`, `NO_ANSWER`, `HOST_TOO_OLD`, `CLIENT_TOO_OLD`) and `HostCallException` with `OndolSaem.Errors` codes (`MODEL_NOT_READY` means: ask the user to download or pick a model in OndolSaem).
 - Use `PRIORITY_BACKGROUND` for bulk work so interactive requests from any app go first; background requests of several apps take turns, one request each.

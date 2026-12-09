@@ -181,8 +181,14 @@ class HostService : Service() {
     private val embedding = object : IEmbeddingService.Stub() {
         private fun embed(priority: Int, block: suspend (io.github.taehunkim.ondolsaem.engine.Embedder) -> FloatArray): EmbeddingResult =
             serve(Categories.EMBEDDING, priority) { pkg ->
-                val version = runtime.activeSpec(Categories.EMBEDDING)?.version ?: 0
-                runtime.embedder(pkg).use { l -> result(block(l.value), l.value.modelId, version) }
+                val spec = runtime.activeSpec(Categories.EMBEDDING)
+                val npuWanted = spec != null && runtime.embeddingOnNpu(spec)
+                runtime.embedder(pkg).use { l ->
+                    val v = block(l.value)
+                    val (version, changed) = runtime.servedEmbedding(spec, l.value, npuWanted)
+                    if (changed) container.scope.launch { container.notifier.notify(runtime.modelInfo(Categories.EMBEDDING)) }
+                    result(v, l.value.modelId, version)
+                }
             }
 
         override fun embedQuery(text: String, priority: Int) = embed(priority) { it.embedQuery(text) }
