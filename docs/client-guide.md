@@ -20,9 +20,18 @@ if (client.supports(OndolSaem.Api.V3)) {
     val p = client.entail(noteText, listOf(Decisions.hypothesis("여행"), Decisions.hypothesis("요리", "레시피, 음식")))
     val travel = Decisions.verdict(p[0])                          // YES (>= 0.70), NO (<= 0.30) or UNSURE
 }
+if (client.supports(OndolSaem.Api.V6)) {
+    val a = client.decide(decisionRequest(noteText) {
+        boolean("paid", "이 글은 결제 내역이다.")
+        choice("topic") { option("여행", "여행 계획, 숙소"); option("요리", "레시피, 음식"); option("업무", "회사 일, 회의") }
+        score("urgency", listOf("낮음", "보통", "높음"), "얼마나 급한 일인가")
+    })
+    val topic = (a.getValue("topic") as DecisionAnswer.Choice).selected  // plus probabilities and confidence
+}
 ```
 
-- Decisions (API 3): one call per text with all its questions (up to 64). Store the decision model id (`activeModel(DECISION).id`) next to derived answers such as tags; a new model may answer differently. Text only: images need their OCR text or another route.
+- Decisions (API 3): one call per text with all its questions (up to 64). Store the decision model id (`activeModel(DECISION).id`) next to derived answers such as tags; a new model may answer differently. Text only: images need their OCR text or another route (`entailImage`, API 4, with d1-Omni).
+- Decision requests (API 6, `decide`): up to 16 questions per text, choice 2–26 options, score 2–10 levels; ask everything about one text in one request. Answers carry probabilities and a confidence (0 = every answer equally likely, 1 = certain). Probabilities are comparable only within one model: EmbeddingGemma's yes/no probabilities stay low (rank them, or prefer choice questions), Gemma 4's and the NLI model's work with fixed thresholds. Do not offer a vague catch-all option ("anything else") to EmbeddingGemma; read the top choice's confidence instead. NLI and d1-Omni answer choice and score questions through yes/no statements (at most 64 options and levels per request).
 
 - Faces (API 2): compare `vector`s with the cosine similarity (0.363 or more: likely the same person). Face vectors are biometric data; keep them on the device and let the user delete them.
 

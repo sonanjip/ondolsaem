@@ -36,6 +36,7 @@ import io.github.taehunkim.ondolsaem.engine.Cue
 import io.github.taehunkim.ondolsaem.engine.TurnRole
 import io.github.taehunkim.ondolsaem.runtime.Lease
 import io.github.taehunkim.ondolsaem.runtime.ModelNotReadyException
+import io.github.taehunkim.ondolsaem.sdk.DecisionRequest
 import io.github.taehunkim.ondolsaem.sdk.HostErrors
 import io.github.taehunkim.ondolsaem.sdk.OndolSaem
 import io.github.taehunkim.ondolsaem.sdk.OndolSaem.Categories
@@ -236,6 +237,17 @@ class HostService : Service() {
                 if (hs.size > MAX_HYPOTHESES) throw BadInputException("at most $MAX_HYPOTHESES hypotheses per call")
                 val bytes = Pfds.readAll(image)
                 runtime.decider(pkg).use { it.value.entailImage(bytes, premise.orEmpty().take(MAX_PREMISE_CHARS), hs) }
+            }
+
+        override fun decide(requestJson: String?, priority: Int): String =
+            serve(Categories.DECISION, priority) { pkg ->
+                try {
+                    val req = DecisionRequest.fromJson(requestJson.orEmpty()).also { it.validate() }
+                    val answers = runtime.decider(pkg).use { it.value.decide(req.state.take(MAX_PREMISE_CHARS), req.questions) }
+                    DecisionRequest.answersToJson(answers)
+                } catch (e: IllegalArgumentException) {
+                    throw BadInputException(e.message ?: "bad decision request")
+                }
             }
     }
 

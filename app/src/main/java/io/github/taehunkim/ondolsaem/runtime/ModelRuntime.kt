@@ -12,6 +12,7 @@ import io.github.taehunkim.ondolsaem.engine.ChatModel
 import io.github.taehunkim.ondolsaem.engine.Decider
 import io.github.taehunkim.ondolsaem.engine.NliDecider
 import io.github.taehunkim.ondolsaem.engine.LiteRtDecider
+import io.github.taehunkim.ondolsaem.engine.MediaPipeDecider
 import io.github.taehunkim.ondolsaem.engine.Embedder
 import io.github.taehunkim.ondolsaem.engine.FaceEngine
 import io.github.taehunkim.ondolsaem.engine.GeminiNanoChatModel
@@ -96,6 +97,9 @@ class ModelRuntime(
         when (spec.id) {
             "nli-mdeberta-v3-w8", "nli-mdeberta-v3-q4" -> NliDecider(spec.id, file, File(dir, "tokenizer.json"))
             "d1-omni-2b" -> LiteRtDecider(spec.id, dir)
+            // the text is cut to about the token window (Korean ~2 characters per token)
+            "decide-gemma4-e2b" -> MediaPipeDecider(spec.id, context, file, maxTokens = 1024, maxChars = 1800)
+            "decide-eg2-740m" -> MediaPipeDecider(spec.id, context, file, maxTokens = 512, maxChars = 900)
             else -> null
         }
     }
@@ -105,7 +109,7 @@ class ModelRuntime(
     suspend fun activeSpec(category: String): ModelSpec? = ModelCatalog.byId(settings.activeModelId(category).first())
 
     /**
-     * Evicts idle heavy models (LLM, Image Gen, and d1-omni-2b decision) before loading another heavy model
+     * Evicts idle heavy models (LLM, Image Gen, and the [HEAVY_DECISION] decision models) before loading another heavy model
      * to prevent out-of-memory crashes on mobile devices.
      */
     suspend fun evictIdleHeavyModels(exceptCategory: String) {
@@ -114,7 +118,7 @@ class ModelRuntime(
             if (cat == exceptCategory) continue
             if (cat == Categories.DECISION) {
                 val decSpec = activeSpec(Categories.DECISION)
-                if (decSpec?.id != "d1-omni-2b") continue
+                if (decSpec?.id !in HEAVY_DECISION) continue
             }
             val res = resources[cat]
             if (res != null && res.isLoaded) {
@@ -198,7 +202,7 @@ class ModelRuntime(
 
     suspend fun decider(owner: String): Lease<Decider> {
         val spec = requireSpec(Categories.DECISION)
-        if (spec.id == "d1-omni-2b") {
+        if (spec.id in HEAVY_DECISION) {
             evictIdleHeavyModels(Categories.DECISION)
         }
         val file = manager.modelFile(spec) ?: File("")
@@ -248,6 +252,9 @@ class ModelRuntime(
     ) { flags -> flags.any { it } }
 
     companion object {
+        /** Decision models that take a chat-model-sized share of memory: idle heavy models are unloaded first. */
+        val HEAVY_DECISION = setOf("d1-omni-2b", "decide-gemma4-e2b")
+
         /** Caps the configured chat context window to Gemini Nano's AICore limit when selected. */
         internal fun effectiveContextTokens(spec: ModelSpec?, configured: Int): Int =
             if (spec?.source is ModelSource.AiCore) minOf(configured, GeminiNanoChatModel.MAX_CONTEXT_TOKENS) else configured

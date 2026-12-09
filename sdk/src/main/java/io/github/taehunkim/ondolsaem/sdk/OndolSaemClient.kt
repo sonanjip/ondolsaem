@@ -201,7 +201,7 @@ class OndolSaemClient(
                 .detectFaces(Pfds.ofBytes(image), priority).toList()
         }
 
-    // ---- decisions (API 3, entailImage in API 4) ---------------------------------------------------------------
+    // ---- decisions (API 3, entailImage in API 4, decide in API 6) ---------------------------------------------------------------
 
     /**
      * For each of [hypotheses], the probability (0..1) that it follows from [premise]. Build hypotheses with
@@ -228,6 +228,20 @@ class OndolSaemClient(
             IDecisionService.Stub.asInterface(h.getCapability(OndolSaem.Categories.DECISION) ?: throw missing(OndolSaem.Categories.DECISION))
                 .entailImage(Pfds.ofBytes(imageBytes), premise, hypotheses.toTypedArray(), priority)
         }
+
+    /**
+     * Answers every question of [request] (yes/no, choice, score) about its text in one call. Fails with
+     * [HostUnavailableException.Reason.HOST_TOO_OLD] on a host below API 6, and with [IllegalArgumentException] when
+     * [request] breaks a limit ([DecisionRequest.validate]).
+     */
+    suspend fun decide(request: DecisionRequest, priority: Int = OndolSaem.PRIORITY_BACKGROUND): Map<String, DecisionAnswer> {
+        request.validate()
+        val json = call(minApi = OndolSaem.Api.V6) { h ->
+            IDecisionService.Stub.asInterface(h.getCapability(OndolSaem.Categories.DECISION) ?: throw missing(OndolSaem.Categories.DECISION))
+                .decide(request.toJson(), priority)
+        }
+        return DecisionRequest.answersFromJson(json)
+    }
 
     // ---- image generation (API 4) ------------------------------------------------------------------------------
 

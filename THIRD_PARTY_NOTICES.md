@@ -11,6 +11,7 @@ It uses the components below. Versions come from [`gradle/libs.versions.toml`](g
 | Kotlin, kotlinx.coroutines | 2.4.21 / 1.11.0 | Apache-2.0 |
 | OkHttp | 5.5.1 | Apache-2.0 |
 | LiteRT-LM (`litertlm-android`) | 0.18.1 | Apache-2.0 |
+| MediaPipe Tasks Decision (`com.google.mediapipe:tasks-decision`, with `tasks-core`) | 1.3.0 | Apache-2.0 |
 | LiteRT (`litert`, `litert-gpu`) | 2.3.2 | Apache-2.0 |
 | LiteRT NPU runtimes (`litert-npu-runtime-google-tensor`, `-qualcomm`, `-mediatek`; dispatch libraries only) | 2.3.2 | Apache-2.0 |
 | sherpa-onnx (AAR, downloaded by `scripts/fetch-sherpa-onnx.sh`, not committed) | 2.0.1 | Apache-2.0 |
@@ -45,6 +46,7 @@ redistributing.
 | SFace (face recognition, `face_recognition_sface_2021dec.onnx`) | 39 MB | Hugging Face `opencv/face_recognition_sface` (OpenCV Zoo) | Apache-2.0 (LICENSE in the repository) |
 | ML Kit face detection | n/a | Google (Gradle dependency) | ML Kit Terms |
 | mDeBERTa-v3-base xnli multilingual NLI (decision; fp32 converted on the phone to int8, or q4) | 1.1 GB download → 325 MB / 845 MB | Hugging Face `onnx-community/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7-ONNX` (from `MoritzLaurer/mDeBERTa-v3-base-xnli-multilingual-nli-2mil7`) | MIT (model card) |
+| Gemma 4 E2B and EmbeddingGemma 2 740M as decision models (MediaPipe Decision Maker) | none: the files of the chat and embedding models | the same repositories | Apache-2.0 (model cards) |
 | LiquidAI d1-Omni 2B (decision, text & images) | 3.6 GB download | Hugging Face `litert-community/d1-Omni-2B-LiteRT` | LFM Open License 1.0 ("Built with LFM") |
 | Iris 3B Turbo (image generation, 768px) | 10.5 GB | Hugging Face `litert-community/iris-3b-Turbo-LiteRT` | Apache-2.0 |
 

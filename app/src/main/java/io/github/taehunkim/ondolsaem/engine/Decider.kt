@@ -1,5 +1,9 @@
 package io.github.taehunkim.ondolsaem.engine
 
+import io.github.taehunkim.ondolsaem.sdk.DecisionAnswer
+import io.github.taehunkim.ondolsaem.sdk.DecisionQuestion
+import io.github.taehunkim.ondolsaem.sdk.DecisionRequest
+import io.github.taehunkim.ondolsaem.sdk.Decisions
 import java.io.File
 import kotlin.math.exp
 
@@ -13,7 +17,68 @@ interface Decider : AutoCloseable {
         throw UnsupportedOperationException("Image decision is not supported by $modelId")
     fun entailImage(image: File, premise: String = "", hypotheses: List<String>): FloatArray =
         entailImage(image.readBytes(), premise, hypotheses)
+    /** Every question about [state] (API 6). Models without a native form answer through [entail] ([EntailAnswers]). */
+    fun decide(state: String, questions: Map<String, DecisionQuestion>): Map<String, DecisionAnswer> =
+        EntailAnswers.decide(state, questions) { premise, hs -> entail(premise, hs) }
     override fun close() {}
+}
+
+/**
+ * Choice and score questions for yes/no models: every option or level becomes a statement, all statements of a
+ * request are checked in [entail] calls of at most [CHUNK] (the d1 model reads 16 per pass), and the probabilities of
+ * one question are normalized to sum 1. At most [MAX_STATEMENTS] statements per request.
+ */
+object EntailAnswers {
+    const val CHUNK = 16
+    const val MAX_STATEMENTS = 64
+
+    fun decide(
+        state: String,
+        questions: Map<String, DecisionQuestion>,
+        entail: (premise: String, hypotheses: List<String>) -> FloatArray,
+    ): Map<String, DecisionAnswer> {
+        val statements = questions.mapValues { (_, q) -> statements(q) }
+        val all = statements.values.flatten()
+        require(all.size <= MAX_STATEMENTS) { "this decision model takes at most $MAX_STATEMENTS options and levels per request" }
+        val p = all.chunked(CHUNK).map { entail(state, it) }.reduce { a, b -> a + b }
+        var at = 0
+        return questions.mapValues { (key, q) ->
+            val part = p.copyOfRange(at, at + statements.getValue(key).size).also { at += it.size }
+            answer(q, part)
+        }
+    }
+
+    internal fun statements(q: DecisionQuestion): List<String> = when (q) {
+        is DecisionQuestion.Bool -> listOf(q.condition)
+        is DecisionQuestion.Choice -> q.options.map { (key, description) -> Decisions.hypothesis(key, description) }
+        is DecisionQuestion.Score -> q.levels.map { level ->
+            if (q.instructions.isBlank()) Decisions.hypothesis(level) else Decisions.hypothesis(level, q.instructions)
+        }
+    }
+
+    internal fun answer(q: DecisionQuestion, p: FloatArray): DecisionAnswer = when (q) {
+        is DecisionQuestion.Bool -> DecisionAnswer.Bool(p[0], kotlin.math.abs(2 * p[0] - 1))
+        is DecisionQuestion.Choice -> {
+            val n = normalize(p)
+            val probs = q.options.keys.zip(n.toList()).toMap()
+            DecisionAnswer.Choice(probs.maxBy { it.value }.key, probs, DecisionRequest.confidence(n.toList()))
+        }
+        is DecisionQuestion.Score -> {
+            val n = normalize(p)
+            DecisionAnswer.Score(
+                expected = n.withIndex().sumOf { (i, v) -> (i * v).toDouble() }.toFloat(),
+                probabilities = n.toList(),
+                mostLikely = n.indices.maxBy { n[it] },
+                confidence = DecisionRequest.confidence(n.toList()),
+            )
+        }
+    }
+
+    /** Sum to 1; all-zero input becomes uniform. */
+    internal fun normalize(p: FloatArray): FloatArray {
+        val sum = p.sum()
+        return if (sum <= 0f) FloatArray(p.size) { 1f / p.size } else FloatArray(p.size) { p[it] / sum }
+    }
 }
 
 /**

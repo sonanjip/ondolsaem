@@ -126,8 +126,12 @@ class ModelManager(
 
     fun file(spec: ModelSpec): File? = when (val s = spec.source) {
         is ModelSource.HuggingFace -> File(modelsDir, "${spec.id}/${s.fileName.substringAfterLast('/')}")
+        is ModelSource.SharedWith -> base(spec)?.let(::file)
         else -> null
     }
+
+    /** The model whose files a [ModelSource.SharedWith] model uses. */
+    fun base(spec: ModelSpec): ModelSpec? = (spec.source as? ModelSource.SharedWith)?.let { ModelCatalog.byId(it.modelId) }
 
     /** The file the runtime opens: the converted model when converted on disk, else [file]. */
     fun modelFile(spec: ModelSpec): File? = when (val s = spec.source) {
@@ -137,6 +141,7 @@ class ModelManager(
             if (c == ModelSource.Conversions.NLI_W8) File(dir(spec), "$c/model.onnx")
             else convertedFile(spec, raw, c).takeIf { it.exists() } ?: raw
         }
+        is ModelSource.SharedWith -> base(spec)?.let(::modelFile)
         else -> null
     }
 
@@ -183,6 +188,7 @@ class ModelManager(
                 s.extras.keys.all { path -> isFileOrConvertedReady(spec, extra(spec, path), s.extraConversions[path]) }
         }
         is ModelSource.Archive -> s.files.values.all { File(dir(spec), it).exists() }
+        is ModelSource.SharedWith -> base(spec)?.let(::isReady) == true
         is ModelSource.Planned -> false
     }
 
@@ -200,7 +206,7 @@ class ModelManager(
             }
         }
         _states.update { old ->
-            ModelCatalog.all.associate { spec ->
+            val own = ModelCatalog.all.filter { it.source !is ModelSource.SharedWith }.associate { spec ->
                 spec.id to when {
                     spec.source is ModelSource.Planned -> ModelState.Unavailable
                     (old[spec.id] is ModelState.Downloading || old[spec.id] is ModelState.WaitingForWifi || old[spec.id] is ModelState.Verifying ||
@@ -210,6 +216,10 @@ class ModelManager(
                     isReady(spec) -> ModelState.Installed
                     else -> old[spec.id]?.takeIf { it is ModelState.Failed } ?: ModelState.NotInstalled
                 }
+            }
+            // a shared model shows its base model's state (downloading it downloads the base)
+            own + ModelCatalog.all.filter { it.source is ModelSource.SharedWith }.associate { spec ->
+                spec.id to (base(spec)?.let { own[it.id] } ?: ModelState.Unavailable)
             }
         }
     }
@@ -280,6 +290,7 @@ class ModelManager(
     /** [wifiOnly]: wait for an unmetered network (the user declined downloading over a metered one). */
     fun startDownload(id: String, wifiOnly: Boolean = false) {
         val spec = ModelCatalog.byId(id) ?: return
+        base(spec)?.let { return startDownload(it.id, wifiOnly) }
         val downloadable = spec.source is ModelSource.HuggingFace || spec.source is ModelSource.Archive || spec.source is ModelSource.AiCore
         if (!downloadable || isReady(spec)) return
         if (spec.source is ModelSource.AiCore && aiCoreStatus == FeatureStatus.UNAVAILABLE) return
@@ -294,6 +305,7 @@ class ModelManager(
     }
 
     fun cancelDownload(id: String) {
+        ModelCatalog.byId(id)?.let(::base)?.let { return cancelDownload(it.id) }
         WorkManager.getInstance(context).cancelUniqueWork(workName(id))
         // partial file is kept so the download can be resumed
         set(id, ModelState.NotInstalled)
@@ -301,7 +313,7 @@ class ModelManager(
 
     fun delete(id: String) {
         val spec = ModelCatalog.byId(id) ?: return
-        if (spec.source is ModelSource.AiCore) return
+        if (spec.source is ModelSource.AiCore || spec.source is ModelSource.SharedWith) return // the base model owns the files
         WorkManager.getInstance(context).cancelUniqueWork(workName(id))
         file(spec)?.let { f ->
             f.delete()

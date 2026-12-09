@@ -21,7 +21,7 @@ object OndolSaem {
      * API level of this SDK: the contract it was built against. Bump it whenever a method, parcelable field or
      * category is added, and note the level on the new method ([Api]).
      */
-    const val API_VERSION = Api.V5
+    const val API_VERSION = Api.V6
 
     /** Release of this SDK (build.gradle.kts `version`). */
     val SDK_VERSION: String get() = BuildConfig.SDK_VERSION
@@ -38,6 +38,8 @@ object OndolSaem {
         const val V4 = 4
         /** Request-scoped recognition language (IAsrService.transcribeWithLanguage). */
         const val V5 = 5
+        /** Several yes/no, choice and score questions about one text in one call (IDecisionService.decide). */
+        const val V6 = 6
     }
 
     /** Requests a user is waiting for (chat, search queries) run before [PRIORITY_BACKGROUND] ones (indexing). */

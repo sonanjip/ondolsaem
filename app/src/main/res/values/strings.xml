@@ -158,7 +158,7 @@
     <string name="onb_notif_allow">Allow notifications</string>
     <string name="onb_notif_allowed">Notifications are allowed.</string>
     <string name="cat_decision">Decisions</string>
-    <string name="cat_decision_desc">Answers yes or no with a confidence: whether a text matches a topic or a condition. Apps use it to tag notes or to check new files for scheduled tasks. Apps notice a new model and check again on their own.</string>
+    <string name="cat_decision_desc">Answers questions about a text with a confidence: yes or no, one of several options, or a level. Apps use it to tag notes or to check new files for scheduled tasks. Apps notice a new model and check again on their own.</string>
     <string name="cat_image_gen">Image generation</string>
     <string name="cat_image_gen_desc">Generates 768×768 images from detailed text descriptions. Single-turn high-memory task: unloads immediately after creation.</string>
     <string name="model_d1_desc">LiquidAI decision model that also reads images and audio. Planned; Korean is not among its languages yet.</string>
@@ -168,6 +168,10 @@
     <string name="model_lfm3_omni_desc">LiquidAI LFM3 Omni 2B multimodal chat model supporting text, images, and audio.</string>
     <string name="model_iris_desc">Iris 3B Turbo fast 4-step distilled image generation model (768×768 px). Downloads 11.3 GB and converts the text encoder and embedding table on the phone to about 7.2 GB.</string>
     <string name="model_converting">Converting for this phone…</string>
+    <string name="model_decide_gemma4_e2b_desc">Decides with the chat model\'s Gemma 4 E2B file through MediaPipe Decision Maker: the most accurate decision model (calibrated, Korean), no extra download. Slower than the others; loading it unloads an idle chat model.</string>
+    <string name="model_decide_eg2_desc">Decides with the embedding model\'s EmbeddingGemma 2 file through MediaPipe Decision Maker: very fast and good at picking one of several options, no extra download. Its yes/no probabilities are not calibrated.</string>
+    <string name="model_shared_with">Uses the file of %1$s</string>
+    <string name="model_shared_ready">Shares the file</string>
     <string name="model_nli_w8_desc">Multilingual natural language inference (trained on Korean too), text only. Downloads the original model (1.1 GB) and converts it on the phone to about 325 MB. About 40 ms per question.</string>
     <string name="model_nli_q4_desc">The same model, ready-made 4-bit build: no conversion, but about 845 MB on disk and about 800 MB of memory while loaded.</string>
     <string name="npu_title">NPU</string>

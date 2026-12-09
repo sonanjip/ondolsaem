@@ -268,7 +268,10 @@ private fun ModelRow(
             )
             Column(Modifier.weight(1f)) {
                 Text(spec.displayName, style = MaterialTheme.typography.bodyLarge)
-                val sizeLabel = spec.sizeBytes?.let(::formatBytes) ?: if (isAiCore) stringResource(R.string.model_aicore_managed) else null
+                val shared = (spec.source as? ModelSource.SharedWith)?.let { ModelCatalog.byId(it.modelId) }
+                val sizeLabel = spec.sizeBytes?.let(::formatBytes)
+                    ?: shared?.let { stringResource(R.string.model_shared_with, it.displayName) }
+                    ?: if (isAiCore) stringResource(R.string.model_aicore_managed) else null
                 Text(
                     listOfNotNull(sizeLabel, spec.license).joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
@@ -286,6 +289,7 @@ private fun ModelRow(
                     when (spec.source) {
                         is ModelSource.Bundled -> Text(stringResource(R.string.model_bundled), style = MaterialTheme.typography.labelMedium)
                         is ModelSource.AiCore -> Text(stringResource(R.string.model_aicore_ready), style = MaterialTheme.typography.labelMedium)
+                        is ModelSource.SharedWith -> Text(stringResource(R.string.model_shared_ready), style = MaterialTheme.typography.labelMedium)
                         else -> {
                             Text(stringResource(R.string.model_installed), style = MaterialTheme.typography.labelMedium)
                             TextButton(onClick = onDelete) { Text(stringResource(R.string.model_delete)) }
