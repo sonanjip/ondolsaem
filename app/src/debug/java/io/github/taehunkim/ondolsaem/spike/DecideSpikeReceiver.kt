@@ -36,6 +36,7 @@ class DecideSpikeReceiver : BroadcastReceiver() {
             tokens = intent.getIntExtra("tokens", 512),
             delegate = DecisionMakerDelegate.valueOf(intent.getStringExtra("delegate") ?: "CPU"),
             examples = intent.getBooleanExtra("examples", false),
+            bool = intent.getStringExtra("bool") ?: "typed",
         )
         // runs longer than a broadcast may (60 s): start the app's activity first so the process stays in the foreground
         thread(name = "decide-spike") {
@@ -49,7 +50,7 @@ class DecideSpikeReceiver : BroadcastReceiver() {
         }
     }
 
-    data class Args(val name: String, val engine: String, val path: File, val tokenizer: File?, val tokens: Int, val delegate: DecisionMakerDelegate, val examples: Boolean)
+    data class Args(val name: String, val engine: String, val path: File, val tokenizer: File?, val tokens: Int, val delegate: DecisionMakerDelegate, val examples: Boolean, val bool: String = "typed")
 
     /** One model behind the two operations the eval needs. */
     private interface Model : AutoCloseable {
@@ -78,7 +79,23 @@ class DecideSpikeReceiver : BroadcastReceiver() {
         )
         private val booleans = HashMap<String, BooleanQuestion>()
         private val choices = HashMap<Map<String, String>, ChoiceQuestion>()
+        private val bool = a.bool
+        private val prewarmedJson = HashSet<String>()
+        /** Gallery's form: yes/no as a two-way choice between a "yes" and a "no" description, or its `yes_no` JSON type. */
+        private fun contrast(text: String, topic: String, description: String): Float {
+            val yesD = Decisions.hypothesis(topic, description)
+            val noD = "이 글은 ${topic}와 관련 없는 다른 내용이다."
+            if (bool == "contrast") {
+                val q = choices.getOrPut(mapOf("yes" to yesD, "no" to noD)) { ChoiceQuestion.withDescriptions(mapOf("yes" to yesD, "no" to noD)).also { dm.prewarm(it) } }
+                return dm.evaluate(text, q).probabilities.getValue("yes")
+            }
+            val qs = JSONObject().put("q", JSONObject().put("type", "yes_no").put("prompt", yesD).put("yes_description", yesD).put("no_description", noD))
+            if (prewarmedJson.add(qs.toString())) dm.prewarmJson(JSONObject().put("state", "").put("questions", qs).toString())
+            val r = JSONObject(dm.evaluateJson(JSONObject().put("state", text).put("questions", qs).toString())).getJSONObject("results").getJSONObject("q")
+            return r.getDouble("probability").toFloat()
+        }
         override fun yes(text: String, topic: String, description: String): Float {
+            if (bool != "typed") return contrast(text, topic, description)
             val q = booleans.getOrPut(topic) { (if (examples?.containsKey(topic) == true) BooleanQuestion(
                 condition = Decisions.hypothesis(topic, description),
                 positiveExamples = examples.getValue(topic),
