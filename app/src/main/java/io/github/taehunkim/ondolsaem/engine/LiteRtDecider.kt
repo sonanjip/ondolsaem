@@ -156,10 +156,45 @@ class LiteRtDecider(
         }
     }
 
+    /**
+     * All [hypotheses] in as many passes as needed: one pass reads at most [MAX_HYPOTHESES_PER_PASS] questions and what
+     * fits the [SEQ_LEN] window after the shared prefix. The model is compiled once for all passes.
+     */
     private fun runInference(imageFeatures: FloatArray?, premise: String, hypotheses: List<String>): FloatArray {
         val out = FloatArray(hypotheses.size)
-        val batchHypotheses = hypotheses.take(MAX_HYPOTHESES_PER_PASS)
+        val text = fitPremise(imageFeatures != null, premise)
+        val model = createCompiledModel(decideFile) ?: return out
+        try {
+            val read = inPasses(hypotheses.size) { from ->
+                runPass(model, imageFeatures, text, hypotheses.subList(from, minOf(hypotheses.size, from + MAX_HYPOTHESES_PER_PASS)), out, from)
+            }
+            // the prefix leaves no room (logged in runPass), or one question alone is longer than the window
+            if (read < hypotheses.size) Log.w(TAG, "question ${read + 1} of ${hypotheses.size} does not fit the window; answering 0 for the rest")
+        } finally {
+            runCatching { model.close() }
+        }
+        return out
+    }
 
+    /**
+     * [premise] cut (from the end) so the shared prefix leaves [QUESTION_ROOM] tokens for questions: a long text used to
+     * leave no room, and every answer came back 0.
+     */
+    private fun fitPremise(image: Boolean, premise: String): String {
+        val budget = SEQ_LEN - QUESTION_ROOM - (if (image) IMAGE_TOKENS + 16 else 8)
+        var text = premise
+        repeat(6) {
+            val n = tokenizer.encode(text).size
+            if (n <= budget) return text
+            text = text.take((text.length.toLong() * budget / n * 9 / 10).toInt())
+        }
+        return text
+    }
+
+    /** One pass over the first questions of [batchHypotheses] that fit; writes their P(yes) to [out] from [at]. Returns how many. */
+    private fun runPass(
+        model: CompiledModel, imageFeatures: FloatArray?, premise: String, batchHypotheses: List<String>, out: FloatArray, at: Int,
+    ): Int {
         // Build prompt tokens
         // Prefix: <|im_start|>user\n [<|vision_start|> [144] <|vision_end|>\n] [premise\n] QUESTION:\n
         val prefixBeforeImage = if (imageFeatures != null) tokenizer.encode("<|im_start|>user\n<|vision_start|>")
@@ -170,7 +205,7 @@ class LiteRtDecider(
         val stateLen = if (imageFeatures != null) prefixBeforeImage.size + IMAGE_TOKENS + prefixAfterImage.size else prefixBeforeImage.size
         if (stateLen >= SEQ_LEN - 32) {
             Log.w(TAG, "State length $stateLen exceeds budget, truncating")
-            return out
+            return 0
         }
 
         val questionTags = ArrayList<Int>(SEQ_LEN)
@@ -214,9 +249,9 @@ class LiteRtDecider(
             }
         }
 
-        val model = createCompiledModel(decideFile) ?: return out
+        if (slotPositions.isEmpty()) return 0
         val hidden: FloatArray
-        try {
+        run {
             val inEmbeds = model.createInputBuffer("embeds", "decide")
             val inSeesK = model.createInputBuffer("sees_k", "decide")
             val inSeesQ = model.createInputBuffer("sees_q", "decide")
@@ -227,8 +262,6 @@ class LiteRtDecider(
             inSeesQ.writeFloat(seesQ)
             model.run(listOf(inEmbeds, inSeesK, inSeesQ), listOf(outHidden))
             hidden = outHidden.readFloat()
-        } finally {
-            runCatching { model.close() }
         }
 
         for (k in slotPositions.indices) {
@@ -251,10 +284,10 @@ class LiteRtDecider(
             val sYes = maxYesLogit / TEMPERATURE
             val sNo = maxNoLogit / TEMPERATURE
             val pYes = 1.0f / (1.0f + exp((sNo - sYes).toDouble()).toFloat())
-            out[k] = pYes
+            out[at + k] = pYes
         }
 
-        return out
+        return slotPositions.size
     }
 
     private fun dotProduct(hidden: FloatArray, hiddenOffset: Int, tokenId: Int): Float {
@@ -331,6 +364,19 @@ class LiteRtDecider(
         const val SEES = 2 + Q_MAX
         const val TEMPERATURE = 3.3829832f
         const val MAX_HYPOTHESES_PER_PASS = 16
+
+        /** Calls [pass] (which reads questions from its argument on and returns how many) until all [count] are read or one reads none. */
+        internal inline fun inPasses(count: Int, pass: (from: Int) -> Int): Int {
+            var from = 0
+            while (from < count) {
+                val read = pass(from)
+                if (read <= 0) break
+                from += read
+            }
+            return from
+        }
+        /** Tokens kept free for questions after the text (a Korean yes/no question is about 30). */
+        const val QUESTION_ROOM = 160
 
         const val CANVAS_PX = 384
         const val PATCH_SIZE = 16

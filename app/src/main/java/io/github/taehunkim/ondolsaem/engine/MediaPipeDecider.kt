@@ -3,21 +3,20 @@ package io.github.taehunkim.ondolsaem.engine
 import android.content.Context
 import android.os.Build
 import android.util.Log
-import com.google.mediapipe.tasks.decision.BooleanQuestion
-import com.google.mediapipe.tasks.decision.ChoiceQuestion
 import com.google.mediapipe.tasks.decision.DecisionMaker
 import com.google.mediapipe.tasks.decision.DecisionMakerDelegate
 import com.google.mediapipe.tasks.decision.DecisionMakerOptions
-import com.google.mediapipe.tasks.decision.ScoreQuestion
 import io.github.taehunkim.ondolsaem.sdk.DecisionAnswer
 import io.github.taehunkim.ondolsaem.sdk.DecisionQuestion
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 /**
  * Single-pass decisions with MediaPipe Decision Maker (`com.google.mediapipe:tasks-decision`) on a `.litertlm` file
  * another model already downloaded: Gemma 4 (the chat model; reads the text with an LLM, calibrated, slow) or
  * EmbeddingGemma 2 (the embedding model; compares embeddings, fast, probabilities not calibrated). See
- * docs/decision-eval.md. Questions are prewarmed once and kept ([CACHE] most recently used); the text is cut to
+ * docs/decision-eval.md. Each question set is prewarmed once ([CACHE] most recently used); the text is cut to
  * [maxChars] so it fits [maxTokens].
  *
  * The emulator on Apple M4 hosts must boot with `arm64.nosme arm64.nosve` (scripts/emu-start.sh), or the native
@@ -31,44 +30,33 @@ class MediaPipeDecider(
     private val maxChars: Int,
 ) : Decider {
     private val dm: DecisionMaker = create(context, model, maxTokens)
-    private val cache = object : LinkedHashMap<Any, Any>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Any, Any>?) = size > CACHE
+    /** Question sets already prewarmed (their JSON), the [CACHE] most recently used. */
+    private val prewarmed = object : LinkedHashMap<String, Unit>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > CACHE
     }
 
     @Synchronized
     override fun entail(premise: String, hypotheses: List<String>): FloatArray {
-        val text = premise.take(maxChars)
-        return FloatArray(hypotheses.size) { dm.evaluate(text, bool(hypotheses[it])).probabilityTrue }
+        if (hypotheses.isEmpty()) return FloatArray(0)
+        val answers = decide(premise, hypotheses.withIndex().associate { (i, h) -> "h$i" to DecisionQuestion.Bool(h) })
+        return FloatArray(hypotheses.size) { (answers.getValue("h$it") as DecisionAnswer.Bool).probability }
     }
 
+    /**
+     * All questions in one `evaluateJson` call: the text is read once where the model allows (EmbeddingGemma embeds it
+     * once; Gemma 4 was about 40 % faster than one call per question on the emulator). Yes/no and score answers equal
+     * the per-question calls; choice probabilities differ by a few hundredths (docs/decision-eval.md).
+     */
     @Synchronized
     override fun decide(state: String, questions: Map<String, DecisionQuestion>): Map<String, DecisionAnswer> {
-        val text = state.take(maxChars)
-        return questions.mapValues { (_, q) ->
-            when (q) {
-                is DecisionQuestion.Bool -> dm.evaluate(text, bool(q.condition)).let { DecisionAnswer.Bool(it.probabilityTrue, it.confidence) }
-                is DecisionQuestion.Choice -> dm.evaluate(text, choice(q)).let { r ->
-                    DecisionAnswer.Choice(r.selectedKey, q.options.keys.associateWith { r.probabilities[it] ?: 0f }, r.confidence)
-                }
-                is DecisionQuestion.Score -> dm.evaluate(text, score(q)).let { r ->
-                    val p = r.probabilities.toList()
-                    DecisionAnswer.Score(r.expectedScore, p, p.indices.maxBy { p[it] }, r.confidence)
-                }
-            }
-        }
+        val keys = questions.keys.toList()
+        val qs = MediaPipeJson.questions(keys.indices.associate { "q$it" to questions.getValue(keys[it]) })
+        val questionsJson = qs.toString()
+        if (prewarmed.put(questionsJson, Unit) == null) dm.prewarmJson(JSONObject().put("state", "").put("questions", qs).toString())
+        val out = dm.evaluateJson(JSONObject().put("state", state.take(maxChars)).put("questions", qs).toString())
+        val results = MediaPipeJson.answers(out, keys.indices.associate { "q$it" to questions.getValue(keys[it]) })
+        return keys.indices.associate { keys[it] to results.getValue("q$it") }
     }
-
-    private fun bool(condition: String): BooleanQuestion =
-        cache.getOrPut(condition) { BooleanQuestion(condition).also { dm.prewarm(it) } } as BooleanQuestion
-
-    private fun choice(q: DecisionQuestion.Choice): ChoiceQuestion = cache.getOrPut(q) {
-        // an empty description would leave an embedding model nothing to compare: use the key
-        val criteria = q.options.mapValues { (key, description) -> description.ifBlank { key } }
-        ChoiceQuestion(criteria = criteria, instructions = q.instructions).also { dm.prewarm(it) }
-    } as ChoiceQuestion
-
-    private fun score(q: DecisionQuestion.Score): ScoreQuestion =
-        cache.getOrPut(q) { ScoreQuestion(rubric = q.levels, instructions = q.instructions) } as ScoreQuestion
 
     override fun close() = dm.close()
 
@@ -86,6 +74,44 @@ class MediaPipeDecider(
                 try { return with(DecisionMakerDelegate.GPU) } catch (e: Exception) { Log.w(TAG, "GPU failed for ${model.name}, using the CPU", e) }
             }
             return with(DecisionMakerDelegate.CPU)
+        }
+    }
+}
+
+/**
+ * Decision Maker's JSON (`evaluateJson`): questions as `noul` (yes/no), `choice` (`criteria`: key → description) and
+ * `score` (`rubric`: levels; a `levels` field is ignored and gives five default levels), answers under `results`.
+ */
+internal object MediaPipeJson {
+    fun questions(questions: Map<String, DecisionQuestion>): JSONObject {
+        val qs = JSONObject()
+        for ((key, q) in questions) qs.put(key, when (q) {
+            is DecisionQuestion.Bool -> JSONObject().put("type", "noul").put("condition", q.condition)
+            // an empty description would leave an embedding model nothing to compare: use the key
+            is DecisionQuestion.Choice -> JSONObject().put("type", "choice").put("instructions", q.instructions)
+                .put("criteria", JSONObject().also { c -> q.options.forEach { (k, d) -> c.put(k, d.ifBlank { k }) } })
+            is DecisionQuestion.Score -> JSONObject().put("type", "score").put("instructions", q.instructions).put("rubric", JSONArray(q.levels))
+        })
+        return qs
+    }
+
+    fun answers(json: String, questions: Map<String, DecisionQuestion>): Map<String, DecisionAnswer> {
+        val results = JSONObject(json).getJSONObject("results")
+        return questions.mapValues { (key, q) ->
+            val r = results.getJSONObject(key)
+            val confidence = r.getDouble("confidence").toFloat()
+            when (q) {
+                is DecisionQuestion.Bool -> DecisionAnswer.Bool(r.getDouble("probability").toFloat(), confidence)
+                is DecisionQuestion.Choice -> {
+                    val p = r.getJSONObject("probabilities")
+                    val probs = q.options.keys.associateWith { p.optDouble(it, 0.0).toFloat() }
+                    DecisionAnswer.Choice(r.optString("selected_key").takeIf { it in probs } ?: probs.maxBy { it.value }.key, probs, confidence)
+                }
+                is DecisionQuestion.Score -> {
+                    val p = r.getJSONArray("probabilities").let { a -> (0 until a.length()).map { a.getDouble(it).toFloat() } }
+                    DecisionAnswer.Score(r.getDouble("expected_score").toFloat(), p, p.indices.maxBy { p[it] }, confidence)
+                }
+            }
         }
     }
 }

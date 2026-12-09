@@ -39,7 +39,13 @@ class DecideSpikeReceiver : BroadcastReceiver() {
         )
         // runs longer than a broadcast may (60 s): start the app's activity first so the process stays in the foreground
         thread(name = "decide-spike") {
-            try { if (intent.getBooleanExtra("json", false)) jsonProbe(context, args) else Bench(context, args).run() } catch (t: Throwable) { Log.e(TAG, "failed", t) }
+            try {
+                when {
+                    intent.getBooleanExtra("jsoncheck", false) -> jsonCheck(context, args)
+                    intent.getBooleanExtra("json", false) -> jsonProbe(context, args)
+                    else -> Bench(context, args).run()
+                }
+            } catch (t: Throwable) { Log.e(TAG, "failed", t) }
         }
     }
 
@@ -130,6 +136,35 @@ class DecideSpikeReceiver : BroadcastReceiver() {
             }
             Log.i(TAG, "${a.name} done")
         }
+    }
+
+    /** Typed evaluate against evaluateJson for the same questions, and which score fields evaluateJson takes. */
+    private fun jsonCheck(context: Context, a: Args) {
+        val dm = DecisionMaker.createFromOptions(context, DecisionMakerOptions.builder().setModelPath(a.path.absolutePath).setMaxNumTokens(a.tokens).setDelegate(a.delegate).build())
+        dm.use {
+            val texts = listOf("김밥천국 강남점 카드 결제 영수증 합계 12,000원", "다음 주 제주도 3박 4일 일정, 한라산 등반", "주간 회의록: 신규 고객 온보딩 일정 조율")
+            val conds = listOf(Decisions.hypothesis("영수증"), Decisions.hypothesis("여행"), Decisions.hypothesis("업무"))
+            val crit = linkedMapOf("지출" to "영수증, 결제", "여행" to "여행 계획, 숙소", "업무" to "회사 일, 회의")
+            val choiceQ = ChoiceQuestion(criteria = crit)
+            for (t in texts) {
+                val typed = conds.map { c -> "%.4f".format(dm.evaluate(t, BooleanQuestion(c)).probabilityTrue) }
+                val tc = dm.evaluate(t, choiceQ).probabilities.mapValues { "%.4f".format(it.value) }
+                val qs = JSONObject()
+                conds.forEachIndexed { i, c -> qs.put("b$i", JSONObject().put("type", "noul").put("condition", c)) }
+                qs.put("c", JSONObject().put("type", "choice").put("criteria", JSONObject(crit as Map<*, *>)))
+                val out = dm.evaluateJson(JSONObject().put("state", t).put("questions", qs).toString())
+                Log.i(TAG, "check typed=$typed choice=$tc\n json=$out")
+            }
+            for (field in listOf("rubric", "levels", "criteria")) {
+                val levels = JSONArray(listOf("1만원 미만", "1만~10만원", "10만원 이상"))
+                val q = JSONObject().put("type", "score").put("instructions", "결제 금액").put(field, levels)
+                val out = runCatching { dm.evaluateJson(JSONObject().put("state", texts[0]).put("questions", JSONObject().put("s", q)).toString()) }
+                Log.i(TAG, "score field $field: ${out.getOrElse { "ERR " + it.message }}")
+            }
+            val typedScore = dm.evaluate(texts[0], com.google.mediapipe.tasks.decision.ScoreQuestion(rubric = listOf("1만원 미만", "1만~10만원", "10만원 이상"), instructions = "결제 금액"))
+            Log.i(TAG, "score typed: $typedScore")
+        }
+        Log.i(TAG, "${a.name} done")
     }
 
     /** One evaluateJson per note with every tag as a boolean question plus a topic choice: output shape and time. */

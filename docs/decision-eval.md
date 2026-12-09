@@ -40,6 +40,8 @@ GLiNER2.5-Decide was not run. Its encoder is DeBERTa-v3-large, which is English 
 **Several questions in one request.** These runs used `evaluateJson`, with 10 boolean questions and 1 choice question per note:
 - Gemma 4 E2B: about 12.3 s, against about 21 s for the same 11 questions asked one at a time. The note is not fully shared across questions.
 - EG2: 0.12 to 0.25 s. The note is embedded once.
+- Yes/no and score answers from `evaluateJson` equal the per-question calls to four decimals; choice probabilities differ by up to a few hundredths, and the selected option was the same in every check.
+- `MediaPipeDecider` uses `evaluateJson` since then. Malbotdari's probe (2 yes/no, 1 choice, 1 score) took 10.0 s cold with Gemma 4 asked per question, against 8.4 s cold and 3.9 s warm in one call; with EG2, 626 and 249 ms against 534 and 105 ms.
 
 ## Findings
 
