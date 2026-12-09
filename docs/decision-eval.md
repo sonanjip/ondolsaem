@@ -35,7 +35,10 @@ GLiNER2.5-Decide was not run. Its encoder is DeBERTa-v3-large, which is English 
 | eg2-740m | 474 | 0.898 | 0.64 (0.94/0.48, 1) | 0.06 (0) | 0.70 (0.45) | 16/30 | 24/27 | 9/12 | 67 | 34 |
 | eg2-740m-ex | 661 | 0.970 | 0.00 | 0.00 | 0.47 (0.10) | 27/30 | **27/27** | 9/12 | 35 | 35 |
 | gemma4-e2b | 3442 | **0.997** | **0.91** (0.86/0.97, 5) | **0.86** (3) | 0.91 (0.55) | **29/30** | 26/27 | **11/12** | 1746 | 3373 |
+| gemma4-e2b, phone GPU¹ | 7485 | 0.996 | 0.89 (0.82/0.97, 7) | 0.86 (3) | 0.91 (0.55) | 29/30 | — | 11/12 | 582 | 1087 |
 | laya-s256 | 1324 | 0.838 | 0.45 (0.34/0.67, 42) | 0.06 (1) | 0.45 (0.50) | 24/30 | 23/27 | 9/12 | 200 | 200 |
+
+¹ Galaxy Z Fold7 (SM-F966N), OpenCL GPU delegate, `--ei tokens 1024`, questions asked one at a time (no `evaluateJson`). Same answers as the emulator CPU within noise; 3× faster per question, but the first load takes 7.5 s.
 
 **Several questions in one request.** These runs used `evaluateJson`, with 10 boolean questions and 1 choice question per note:
 - Gemma 4 E2B: about 12.3 s, against about 21 s for the same 11 questions asked one at a time. The note is not fully shared across questions.
@@ -65,4 +68,4 @@ GLiNER2.5-Decide was not run. Its encoder is DeBERTa-v3-large, which is English 
   - `decide-gemma4-e2b`: quality;
   - `decide-eg2-740m`: speed, choice questions.
 - Add choice and score questions to the SDK (API V5).
-- The choice of default decision model is left open. Gemma's latency on a real phone is the deciding number.
+- The choice of default decision model is left open. On a Galaxy Z Fold7 GPU Gemma takes about 0.6 s per yes/no question asked alone and 7.5 s to load: still ten times NLI's emulator CPU time, and a first request after loading can pass a client's timeout (Soriche waits 15 s).
