@@ -87,3 +87,13 @@ GLiNER2.5-Decide was not run. Its encoder is DeBERTa-v3-large, which is English 
 
 Choice only files more with EmbeddingGemma, by filing everything, including what fits no category, and a wrong category can apply a removal rule; with a `none` option it is as cautious as yes/no and no more right. Soriche keeps its yes/no questions.
 
+
+**EmbeddingGemma first, Gemma 4 for what it is unsure about (`decide-eg2-gemma4`).** Bench engine `decider` loads a catalog model as the app does and asks the 10 tags of a note in one call (as Jogakbo does). Galaxy Z Fold7 GPU, 30 notes, screen kept on:
+
+| model | F1 @0.5 (false yes) | F1 @0.7 (false yes) | choice top-1 | files | per note, median (max) | 30 notes | memory while loaded |
+|---|---|---|---|---|---|---|---|
+| `decide-eg2-740m` | 0.61 (1) | 0.06 (0) | 15/30 | 9/12 | 0.36 s (6.2 s, load) | 17 s | — |
+| `decide-eg2-gemma4` | 0.85 (2) | 0.84 (0) | 27/30 | 11/12 | 1.0 s (16 s) | 77 s | ~4 GB once Gemma loads |
+| `decide-gemma4-e2b` | 0.88 (5) | 0.87 (1) | 29/30 | 11/12 | 13.6 s (19.6 s) | 413 s | ~4 GB |
+
+About a fifth of the yes/no questions go to Gemma, but most notes have at least one, so Gemma still loads; what the cascade saves is Gemma's work per note (about 5× less time than Gemma alone), at nearly the same accuracy and with fewer false tags at 0.7. The process holds about 4 GB while Gemma's decision instance is loaded and returns to about 0.2 GB when the decision model is released. One run in a process that had loaded several models before was killed by the low-memory killer; a fresh process finished.
