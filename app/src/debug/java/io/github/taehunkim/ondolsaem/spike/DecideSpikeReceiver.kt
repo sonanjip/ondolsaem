@@ -9,6 +9,7 @@ import com.google.mediapipe.tasks.decision.ChoiceQuestion
 import com.google.mediapipe.tasks.decision.DecisionMaker
 import com.google.mediapipe.tasks.decision.DecisionMakerDelegate
 import com.google.mediapipe.tasks.decision.DecisionMakerOptions
+import io.github.taehunkim.ondolsaem.engine.Decider
 import io.github.taehunkim.ondolsaem.engine.NliDecider
 import io.github.taehunkim.ondolsaem.sdk.Decisions
 import org.json.JSONArray
@@ -58,6 +59,30 @@ class DecideSpikeReceiver : BroadcastReceiver() {
         fun yes(text: String, topic: String, description: String): Float
         /** Probability per key of [options] (which ends with [NONE]). */
         fun choose(text: String, options: Map<String, String>): Map<String, Float>
+    }
+
+    private class DeciderModel(context: Context, id: String, private val tags: Map<String, String>) : Model {
+        private val d: Decider = run {
+            val c = (context.applicationContext as io.github.taehunkim.ondolsaem.OndolSaemApp).container
+            val spec = io.github.taehunkim.ondolsaem.catalog.ModelCatalog.byId(id) ?: error("no model $id")
+            kotlinx.coroutines.runBlocking {
+                c.runtime.deciderFactory(spec, c.modelManager.dir(spec), c.modelManager.modelFile(spec) ?: error("no file")) ?: error("no decider")
+            }
+        }
+        private var text: String? = null
+        private var answers = emptyMap<String, Float>()
+        override fun yes(text: String, topic: String, description: String): Float {
+            if (text != this.text) {
+                val keys = tags.keys.toList()
+                val p = d.entail(text, keys.map { Decisions.hypothesis(it, tags[it]) })
+                answers = keys.zip(p.toList()).toMap(); this.text = text
+            }
+            return answers[topic] ?: d.entail(text, listOf(Decisions.hypothesis(topic, description)))[0]
+        }
+        override fun choose(text: String, options: Map<String, String>): Map<String, Float> =
+            (d.decide(text, mapOf("c" to io.github.taehunkim.ondolsaem.sdk.DecisionQuestion.Choice(options))).getValue("c")
+                as io.github.taehunkim.ondolsaem.sdk.DecisionAnswer.Choice).probabilities
+        override fun close() = d.close()
     }
 
     private class NliModel(a: Args) : Model {
@@ -144,7 +169,12 @@ class DecideSpikeReceiver : BroadcastReceiver() {
             val examples = if (!a.examples) null else eval.getJSONObject("examples").let { ex ->
                 ex.keys().asSequence().associateWith { k -> ex.getJSONArray(k).let { arr -> (0 until arr.length()).map { arr.getString(it) } } }
             }
-            val model: Model = if (a.engine == "nli") NliModel(a) else DmModel(context, a, examples)
+            val model: Model = when (a.engine) {
+                "nli" -> NliModel(a)
+                // a catalog decision model as the app loads it (--es path <model id>); all tags of a note in one call
+                "decider" -> DeciderModel(context, a.path.name, tags)
+                else -> DmModel(context, a, examples)
+            }
             write(JSONObject().put("kind", "load").put("ms", ms(t)).put("delegate", a.delegate.name))
             Log.i(TAG, "${a.name} load ${ms(t)} ms")
             model.use { m ->

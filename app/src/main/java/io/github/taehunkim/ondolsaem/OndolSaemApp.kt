@@ -72,6 +72,10 @@ class HostContainer(val app: Application) {
         modelManager.refresh()
         val spec = ModelCatalog.byId(id) ?: return
         if (settings.activeModelId(spec.category).first() == id) notifier.notify(runtime.modelInfo(spec.category))
+        // a model that uses this one's files may be ready now too
+        for (shared in ModelCatalog.all.filter { s -> modelManager.bases(s).any { it.id == id } }) {
+            if (shared.category != spec.category && settings.activeModelId(shared.category).first() == shared.id) notifier.notify(runtime.modelInfo(shared.category))
+        }
     }
 
     /** An NPU build arrived: an active model loaded on the GPU/CPU reloads on the NPU at its next use. */

@@ -268,9 +268,9 @@ private fun ModelRow(
             )
             Column(Modifier.weight(1f)) {
                 Text(spec.displayName, style = MaterialTheme.typography.bodyLarge)
-                val shared = (spec.source as? ModelSource.SharedWith)?.let { ModelCatalog.byId(it.modelId) }
+                val shared = (spec.source as? ModelSource.SharedWith)?.let { s -> listOfNotNull(s.modelId, s.also).mapNotNull { ModelCatalog.byId(it)?.displayName } }
                 val sizeLabel = spec.sizeBytes?.let(::formatBytes)
-                    ?: shared?.let { stringResource(R.string.model_shared_with, it.displayName) }
+                    ?: shared?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.model_shared_with, it.joinToString(" + ")) }
                     ?: if (isAiCore) stringResource(R.string.model_aicore_managed) else null
                 Text(
                     listOfNotNull(sizeLabel, spec.license).joinToString(" · "),

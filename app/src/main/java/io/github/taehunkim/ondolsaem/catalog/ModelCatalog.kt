@@ -58,7 +58,8 @@ sealed interface ModelSource {
      * Uses the downloaded files of another catalog model ([modelId]) through another engine: nothing of its own to
      * download or delete, installed exactly when that model is (e.g. the chat model's Gemma 4 file as a decision model).
      */
-    data class SharedWith(val modelId: String) : ModelSource
+    /** Uses the files of [modelId] (and of [also], when set): no download of its own, ready when they are. */
+    data class SharedWith(val modelId: String, val also: String? = null) : ModelSource
 
     /** Shipped inside the APK (small). */
     data object Bundled : ModelSource
@@ -261,6 +262,14 @@ object ModelCatalog {
             descriptionRes = R.string.model_decide_eg2_desc,
             sizeBytes = null, license = "Apache-2.0",
             source = ModelSource.SharedWith("eg2-740m"),
+        ),
+        ModelSpec(
+            // EmbeddingGemma 2 answers; the questions it is unsure about go to Gemma 4 E2B in one call (CascadeDecider)
+            id = "decide-eg2-gemma4", category = Categories.DECISION,
+            displayName = "EmbeddingGemma 2 + Gemma 4 E2B · decisions",
+            descriptionRes = R.string.model_decide_eg2_gemma4_desc,
+            sizeBytes = null, license = "Apache-2.0",
+            source = ModelSource.SharedWith("eg2-740m", also = "chat-gemma4-e2b"),
         ),
         ModelSpec(
             id = "iris-3b-turbo", category = Categories.IMAGE_GEN,

@@ -169,7 +169,8 @@
     <string name="model_iris_desc">Iris 3B Turbo fast 4-step distilled image generation model (768×768 px). Downloads 11.3 GB and converts the text encoder and embedding table on the phone to about 7.2 GB.</string>
     <string name="model_converting">Converting for this phone…</string>
     <string name="model_decide_gemma4_e2b_desc">Decides with the chat model\'s Gemma 4 E2B file through MediaPipe Decision Maker: the most accurate decision model (calibrated, Korean), no extra download. Slower than the others; loading it unloads an idle chat model.</string>
-    <string name="model_decide_eg2_desc">Decides with the embedding model\'s EmbeddingGemma 2 file through MediaPipe Decision Maker: very fast and good at picking one of several options, no extra download. Its yes/no probabilities are not calibrated.</string>
+    <string name="model_decide_eg2_desc">Decides with the embedding model\'s EmbeddingGemma 2 file through MediaPipe Decision Maker: very fast and good at picking one of several options, no extra download. Its yes/no probabilities are low and not calibrated: a yes is rarely wrong, but many true answers stay below 0.5.</string>
+    <string name="model_decide_eg2_gemma4_desc">EmbeddingGemma 2 answers first; only the questions it is unsure about go to Gemma 4 E2B, all at once. About as accurate as Gemma alone with a fifth of its work. Needs the embedding model and the Gemma 4 E2B chat model; loading Gemma unloads an idle chat model.</string>
     <string name="model_shared_with">Uses the file of %1$s</string>
     <string name="model_shared_ready">Shares the file</string>
     <string name="model_nli_w8_desc">Multilingual natural language inference (trained on Korean too), text only. Downloads the original model (1.1 GB) and converts it on the phone to about 325 MB. About 40 ms per question.</string>

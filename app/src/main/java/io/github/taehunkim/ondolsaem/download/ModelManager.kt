@@ -133,6 +133,10 @@ class ModelManager(
     /** The model whose files a [ModelSource.SharedWith] model uses. */
     fun base(spec: ModelSpec): ModelSpec? = (spec.source as? ModelSource.SharedWith)?.let { ModelCatalog.byId(it.modelId) }
 
+    /** Every model whose files a [ModelSource.SharedWith] model needs ([base] first). */
+    fun bases(spec: ModelSpec): List<ModelSpec> =
+        (spec.source as? ModelSource.SharedWith)?.let { listOfNotNull(it.modelId, it.also).mapNotNull(ModelCatalog::byId) }.orEmpty()
+
     /** The file the runtime opens: the converted model when converted on disk, else [file]. */
     fun modelFile(spec: ModelSpec): File? = when (val s = spec.source) {
         is ModelSource.HuggingFace -> {
@@ -188,7 +192,7 @@ class ModelManager(
                 s.extras.keys.all { path -> isFileOrConvertedReady(spec, extra(spec, path), s.extraConversions[path]) }
         }
         is ModelSource.Archive -> s.files.values.all { File(dir(spec), it).exists() }
-        is ModelSource.SharedWith -> base(spec)?.let(::isReady) == true
+        is ModelSource.SharedWith -> bases(spec).let { b -> b.isNotEmpty() && b.all(::isReady) }
         is ModelSource.Planned -> false
     }
 
@@ -219,7 +223,8 @@ class ModelManager(
             }
             // a shared model shows its base model's state (downloading it downloads the base)
             own + ModelCatalog.all.filter { it.source is ModelSource.SharedWith }.associate { spec ->
-                spec.id to (base(spec)?.let { own[it.id] } ?: ModelState.Unavailable)
+                val states = bases(spec).map { own[it.id] ?: ModelState.Unavailable }
+                spec.id to (states.firstOrNull { it != ModelState.Installed } ?: states.firstOrNull() ?: ModelState.Unavailable)
             }
         }
     }
@@ -290,7 +295,7 @@ class ModelManager(
     /** [wifiOnly]: wait for an unmetered network (the user declined downloading over a metered one). */
     fun startDownload(id: String, wifiOnly: Boolean = false) {
         val spec = ModelCatalog.byId(id) ?: return
-        base(spec)?.let { return startDownload(it.id, wifiOnly) }
+        if (spec.source is ModelSource.SharedWith) return bases(spec).filter { !isReady(it) }.forEach { startDownload(it.id, wifiOnly) }
         val downloadable = spec.source is ModelSource.HuggingFace || spec.source is ModelSource.Archive || spec.source is ModelSource.AiCore
         if (!downloadable || isReady(spec)) return
         if (spec.source is ModelSource.AiCore && aiCoreStatus == FeatureStatus.UNAVAILABLE) return

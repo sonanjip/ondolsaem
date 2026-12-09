@@ -168,7 +168,8 @@
     <string name="model_iris_desc">Iris 3B Turbo 4단계 고속 플로우 매칭 이미지 생성 모델(768×768 px). 원본(11.3GB)을 받아 폰에서 텍스트 인코더와 임베딩을 약 7.2GB로 바꿉니다.</string>
     <string name="model_converting">이 폰에 맞게 바꾸는 중…</string>
     <string name="model_decide_gemma4_e2b_desc">채팅 모델의 Gemma 4 E2B 파일을 MediaPipe Decision Maker로 써서 판단합니다. 가장 정확하고(확률이 보정됨, 한국어) 따로 받을 파일이 없습니다. 다른 모델보다 느리고, 불러오면 쉬고 있는 채팅 모델을 내립니다.</string>
-    <string name="model_decide_eg2_desc">임베딩 모델의 EmbeddingGemma 2 파일을 MediaPipe Decision Maker로 써서 판단합니다. 매우 빠르고 여러 선택지 중 하나를 고르는 데 좋으며 따로 받을 파일이 없습니다. 예/아니오 확률은 보정되어 있지 않습니다.</string>
+    <string name="model_decide_eg2_desc">임베딩 모델의 EmbeddingGemma 2 파일을 MediaPipe Decision Maker로 써서 판단합니다. 매우 빠르고 여러 선택지 중 하나를 고르는 데 좋으며 따로 받을 파일이 없습니다. 예/아니오 확률이 낮고 보정되어 있지 않습니다. 예라고 하면 거의 맞지만, 실제로 맞는 답도 0.5를 넘지 못하는 경우가 많습니다.</string>
+    <string name="model_decide_eg2_gemma4_desc">EmbeddingGemma 2가 먼저 답하고, 확신하지 못한 질문만 모아 Gemma 4 E2B에 한 번에 다시 묻습니다. Gemma만 쓸 때와 비슷하게 정확하면서 Gemma가 할 일은 5분의 1 정도입니다. 임베딩 모델과 Gemma 4 E2B 채팅 모델이 있어야 하며, Gemma를 불러오면 쉬고 있는 채팅 모델을 내립니다.</string>
     <string name="model_shared_with">%1$s 파일을 함께 씀</string>
     <string name="model_shared_ready">파일 공유 중</string>
     <string name="model_nli_w8_desc">여러 언어(한국어 포함)로 학습한 자연어 추론 모델로, 글만 읽습니다. 원본(1.1GB)을 받아 폰에서 약 325MB로 바꿉니다. 질문 하나에 약 40ms 걸립니다.</string>

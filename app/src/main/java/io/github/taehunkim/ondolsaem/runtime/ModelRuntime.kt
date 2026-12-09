@@ -13,6 +13,7 @@ import io.github.taehunkim.ondolsaem.engine.Decider
 import io.github.taehunkim.ondolsaem.engine.NliDecider
 import io.github.taehunkim.ondolsaem.engine.LiteRtDecider
 import io.github.taehunkim.ondolsaem.engine.MediaPipeDecider
+import io.github.taehunkim.ondolsaem.engine.CascadeDecider
 import io.github.taehunkim.ondolsaem.engine.Embedder
 import io.github.taehunkim.ondolsaem.engine.FaceEngine
 import io.github.taehunkim.ondolsaem.engine.GeminiNanoChatModel
@@ -108,6 +109,12 @@ class ModelRuntime(
             // the text is cut to about the token window (Korean ~2 characters per token)
             "decide-gemma4-e2b" -> MediaPipeDecider(spec.id, context, file, maxTokens = 1024, maxChars = 1800)
             "decide-eg2-740m" -> MediaPipeDecider(spec.id, context, file, maxTokens = 512, maxChars = 900)
+            "decide-eg2-gemma4" -> {
+                val gemma = ModelCatalog.byId("chat-gemma4-e2b")?.let(manager::modelFile)
+                CascadeDecider(spec.id, MediaPipeDecider(spec.id, context, file, maxTokens = 512, maxChars = 900)) {
+                    MediaPipeDecider(spec.id, context, gemma ?: error("Gemma 4 E2B is not installed"), maxTokens = 1024, maxChars = 1800)
+                }
+            }
             else -> null
         }
     }
@@ -290,7 +297,7 @@ class ModelRuntime(
 
     companion object {
         /** Decision models that take a chat-model-sized share of memory: idle heavy models are unloaded first. */
-        val HEAVY_DECISION = setOf("d1-omni-2b", "decide-gemma4-e2b")
+        val HEAVY_DECISION = setOf("d1-omni-2b", "decide-gemma4-e2b", "decide-eg2-gemma4")
 
         /** Caps the configured chat context window to Gemini Nano's AICore limit when selected. */
         internal fun effectiveContextTokens(spec: ModelSpec?, configured: Int): Int =
