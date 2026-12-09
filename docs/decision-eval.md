@@ -1,0 +1,66 @@
+# Decision model evaluation (2026-12-09)
+
+This compares candidates for the `decision` category against the current default, `nli-mdeberta-v3-w8`. The candidates are the "structured decisions" models Google AI Edge described on 2026-12-08 ([blog](https://developers.googleblog.com/on-device-structured-decisions-in-google-ai-edge-gallery/)), run with MediaPipe Decision Maker (`com.google.mediapipe:tasks-decision:1.3.0`).
+
+## Setup
+
+- **Device:** emulator `lsa_api36` (arm64, Android 16) on an Apple M4 host, CPU delegate. Use the times below only to compare the models with each other. On a phone GPU they will be much shorter.
+- **Data:** `app/src/debug/assets/decision-eval.json`
+  - 30 notes: 24 Korean and 6 English. 27 have one or two gold tags out of 10 tags (업무, 여행, 지출, 건강, 요리, 공부, 가족, 개발, 운동, 음악). 3 have no tag.
+  - 12 file-filter pairs (file name + text, query, yes/no), shaped like Malbotdari's scheduled tasks.
+  - 4 example sentences per tag, used only by the `-ex` run.
+- **Runner:** the debug-only receiver `spike/DecideSpikeReceiver` (branch `spike/decision-maker`). It asks three kinds of question:
+  - *tag*: one boolean question per note and tag, worded as `Decisions.hypothesis(tag, description)`;
+  - *choice*: one question per note across the 10 tags plus `none`;
+  - *file*: one boolean question per pair, worded as `Decisions.hypothesis(query)`.
+- **NLI baseline:** the NLI model has no choice question, so its choice is the tag with the highest P(yes), or `none` when no tag reaches 0.5.
+
+## Models
+
+| run | model | extra download |
+|---|---|---|
+| nli-w8 | `nli-mdeberta-v3-w8` (current default; ONNX, sherpa-onnx ONNX Runtime) | none (already installed) |
+| eg2-740m | `litert-community/embeddinggemma-2-740m-litert-lm`, descriptions only | **none**: the same file as embedding model `eg2-740m` |
+| eg2-740m-ex | the same model, questions fitted from the 4 examples per tag (no `none` option) | none |
+| gemma4-e2b | `litert-community/gemma-4-E2B-it-litert-lm` | **none**: the same file as chat model `chat-gemma4-e2b` |
+| laya-s256 | `litert-community/MediaPipe-DecisionMaker-Laya` `laya_s256.task` (mmBERT-base, multilingual) | 678 MB |
+
+GLiNER2.5-Decide was not run. Its encoder is DeBERTa-v3-large, which is English only.
+
+## Results
+
+| model | load ms | tag AUROC | F1 @0.5 (P/R, false yes) | F1 @0.7 (false yes) | best F1 (threshold) | choice top-1 | choice top-1, 27 tagged notes, no `none` | file acc | ms per boolean | ms per choice |
+|---|---|---|---|---|---|---|---|---|---|---|
+| nli-w8 | 1690 | 0.847 | 0.47 (0.36/0.70, 41) | 0.50 (21) | 0.58 (0.85) | 19/30 | 19/27 | 9/12 | 56 | 546 |
+| eg2-740m | 474 | 0.898 | 0.64 (0.94/0.48, 1) | 0.06 (0) | 0.70 (0.45) | 16/30 | 24/27 | 9/12 | 67 | 34 |
+| eg2-740m-ex | 661 | 0.970 | 0.00 | 0.00 | 0.47 (0.10) | 27/30 | **27/27** | 9/12 | 35 | 35 |
+| gemma4-e2b | 3442 | **0.997** | **0.91** (0.86/0.97, 5) | **0.86** (3) | 0.91 (0.55) | **29/30** | 26/27 | **11/12** | 1746 | 3373 |
+| laya-s256 | 1324 | 0.838 | 0.45 (0.34/0.67, 42) | 0.06 (1) | 0.45 (0.50) | 24/30 | 23/27 | 9/12 | 200 | 200 |
+
+**Several questions in one request.** These runs used `evaluateJson`, with 10 boolean questions and 1 choice question per note:
+- Gemma 4 E2B: about 12.3 s, against about 21 s for the same 11 questions asked one at a time. The note is not fully shared across questions.
+- EG2: 0.12 to 0.25 s. The note is embedded once.
+
+## Findings
+
+- **Gemma 4 E2B is the most accurate by a wide margin.**
+  - Its probabilities are calibrated: 0.5 and 0.7 both work as thresholds.
+  - It reuses the chat model's file, so it needs no extra storage.
+  - On emulator CPU it is about 30 times slower than NLI per question, and it is a heavy model: loading it unloads the idle chat model.
+  - It suits few questions over many texts, as in Malbotdari's file filter. For 10 tags per note it needs a phone GPU before it is fast enough.
+- **EG2 740M is fast and ranks well, but its boolean probabilities are not calibrated.**
+  - Descriptions-only probabilities stay below 0.5, so fixed thresholds do not work.
+  - With examples, the choice question was right on all 27 tagged notes. The fitted boolean questions, however, collapsed to about 0.1 for everything: 4 positive against 36 negative examples is too few.
+  - A `none` option written as a description ("일상 메모" / everyday memo) won on 14 notes, because every note is a memo. Do not offer `none` as a description to an embedding model; read the top choice's confidence instead.
+  - It also reuses an existing file (the embedding model).
+- **Laya multilingual adds 678 MB and is no better than NLI for Korean booleans.** It is only better at choice. Drop it.
+- **Emulator crash on Apple M4.** `tasks-decision` crashes there with SIGILL (an SVE instruction) unless the emulator boots with `arm64.nosme arm64.nosve`; `scripts/emu-start.sh` does this. LiteRT-LM is not affected.
+
+## Recommendation
+
+- Add MediaPipe Decision Maker as a decision engine. It coexists with LiteRT-LM 0.18.1 and LiteRT 2.3.2 and adds about 30 MB of arm64 native libraries.
+- Offer two decision models that reuse files the user already has:
+  - `decide-gemma4-e2b`: quality;
+  - `decide-eg2-740m`: speed, choice questions.
+- Add choice and score questions to the SDK (API V5).
+- The choice of default decision model is left open. Gemma's latency on a real phone is the deciding number.

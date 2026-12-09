@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Spike only (branch spike/decision-maker): MediaPipe Decision Maker smoke test. -->
+        <receiver android:name=".spike.DecideSpikeReceiver" android:exported="true" />
+    </application>
+</manifest>
