@@ -95,7 +95,24 @@ class DecideSpikeReceiver : BroadcastReceiver() {
             val r = JSONObject(dm.evaluateJson(JSONObject().put("state", text).put("questions", qs).toString())).getJSONObject("results").getJSONObject("q")
             return r.getDouble("probability").toFloat()
         }
+        private val priors = HashMap<String, Float>()
+        private fun logit(p: Float) = kotlin.math.ln(p.coerceIn(1e-4f, 1 - 1e-4f) / (1 - p.coerceIn(1e-4f, 1 - 1e-4f)))
+        /** The question's own baseline: its mean answer over a few neutral texts (no labels needed). */
+        private fun prior(q: BooleanQuestion, key: String) = priors.getOrPut(key) {
+            NEUTRAL.map { dm.evaluate(it, q).probabilityTrue }.average().toFloat()
+        }
         override fun yes(text: String, topic: String, description: String): Float {
+            if (bool == "prior") {
+                val q = booleans.getOrPut(topic) { BooleanQuestion(Decisions.hypothesis(topic, description)).also { dm.prewarm(it) } }
+                val p = dm.evaluate(text, q).probabilityTrue
+                val l = logit(p) - logit(prior(q, topic))
+                return (1 / (1 + kotlin.math.exp(-l)))
+            }
+            if (bool == "jsonprior") {
+                val qs = JSONObject().put("q", JSONObject().put("type", "noul").put("condition", Decisions.hypothesis(topic, description)).put("normalize_prior", true))
+                if (prewarmedJson.add(qs.toString())) dm.prewarmJson(JSONObject().put("state", "").put("questions", qs).toString())
+                return JSONObject(dm.evaluateJson(JSONObject().put("state", text).put("questions", qs).toString())).getJSONObject("results").getJSONObject("q").getDouble("probability").toFloat()
+            }
             if (bool != "typed") return contrast(text, topic, description)
             val q = booleans.getOrPut(topic) { (if (examples?.containsKey(topic) == true) BooleanQuestion(
                 condition = Decisions.hypothesis(topic, description),
@@ -234,3 +251,6 @@ class DecideSpikeReceiver : BroadcastReceiver() {
         fun ms(start: Long) = (System.nanoTime() - start) / 1_000_000
     }
 }
+
+/** Texts about nothing in particular, for a question's baseline. */
+private val NEUTRAL = listOf("메모", "오늘 있었던 일을 간단히 적어 둔다.", "나중에 다시 볼 내용.", "A short note.")
