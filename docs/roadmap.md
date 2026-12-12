@@ -12,3 +12,4 @@ Open work for OndolSaem, roughly in priority order. Done items move to the relea
 0.10.0 / SDK 0.8.0: decision requests with yes/no, choice and score questions (API V6), and two decision models that reuse the chat (Gemma 4 E2B) and embedding (EmbeddingGemma 2) files through MediaPipe Decision Maker. Still open: Gemma 4's decision latency on a phone GPU (only emulator CPU numbers exist, [decision-eval.md](decision-eval.md)), which decides the default decision model.
 
 0.9.0 / SDK 0.7.0: request-scoped SenseVoice language hints (API V5), with legacy automatic detection preserved.
+5. **Performance mode on real phones.** Measure jank (`dumpsys gfxinfo`) and indexing speed on a Galaxy Z Fold7 in *Models first* and *Screen first*, and tune the rest ratios ([architecture.md](architecture.md#performance-mode)). If LiteRT-LM gains GPU priority or share options, use them as well.

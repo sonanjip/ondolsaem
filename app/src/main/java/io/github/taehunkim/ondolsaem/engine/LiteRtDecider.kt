@@ -33,6 +33,7 @@ import kotlin.math.max
 class LiteRtDecider(
     override val modelId: String,
     val dir: File,
+    private val lowGpuPriority: Boolean = false
 ) : Decider {
     private val decideFile = firstExisting(dir, "d1-omni-2b_decide_L512_i8w.tflite", "d1-omni-2b_decide_L512_fp16fc.tflite")
     private val towerFile = firstExisting(dir, "d1-omni-2b_tower_G24x24_i8w.tflite", "d1-omni-2b_tower_G24x24_fp16fc.tflite")
@@ -335,6 +336,9 @@ class LiteRtDecider(
         return try {
             val accel = if (isEmulator) Accelerator.CPU else Accelerator.GPU
             val options = CompiledModel.Options(accel)
+            if (accel == Accelerator.GPU && lowGpuPriority) {
+                options.gpuOptions = CompiledModel.GpuOptions(priority = CompiledModel.GpuOptions.Priority.LOW)
+            }
             CompiledModel.create(file.absolutePath, options)
         } catch (e: Exception) {
             Log.w(TAG, "GPU compile failed for ${file.name}, falling back to CPU", e)

@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.taehunkim.ondolsaem.catalog.ModelCatalog
 import io.github.taehunkim.ondolsaem.catalog.ModelCategories
+import io.github.taehunkim.ondolsaem.runtime.PerformanceMode
 import io.github.taehunkim.ondolsaem.runtime.Residency
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -27,6 +28,7 @@ class HostSettings(private val context: Context) {
     private val approvalsKey = stringPreferencesKey("approvals")
     private val lastVersionKey = intPreferencesKey("last_version_code")
     private val useNpuKey = androidx.datastore.preferences.core.booleanPreferencesKey("use_npu")
+    private val performanceModeKey = stringPreferencesKey("performance_mode")
     private val onboardingKey = androidx.datastore.preferences.core.booleanPreferencesKey("onboarding_done")
     private fun clientCategoriesKey(pkg: String) = stringSetPreferencesKey("client_categories_$pkg")
 
@@ -76,6 +78,12 @@ class HostSettings(private val context: Context) {
     /** Run models on the NPU when their NPU build for this phone is downloaded (else GPU, then CPU). */
     val useNpu: Flow<Boolean> = store.data.map { it[useNpuKey] ?: true }
     suspend fun setUseNpu(on: Boolean) { store.edit { it[useNpuKey] = on } }
+
+    /** How much the models give way to the phone's UI. */
+    val performanceMode: Flow<PerformanceMode> = store.data.map { p ->
+        p[performanceModeKey]?.let { runCatching { PerformanceMode.valueOf(it) }.getOrNull() } ?: PerformanceMode.AUTO
+    }
+    suspend fun setPerformanceMode(m: PerformanceMode) { store.edit { it[performanceModeKey] = m.name } }
 
     /** Packages that have used the host, with the categories each used (for warnings and notifications). */
     val clients: Flow<Map<String, Set<String>>> = store.data.map { p ->

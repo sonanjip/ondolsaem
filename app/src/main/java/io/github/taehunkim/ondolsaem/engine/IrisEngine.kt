@@ -24,6 +24,8 @@ interface ImageGenEngine : AutoCloseable {
 class IrisEngine(
     override val modelId: String,
     private val dir: File,
+    /** Read at each generation: whether the GPU should yield to the UI. */
+    private val lowGpuPriority: () -> Boolean = { false },
 ) : ImageGenEngine {
     private val runFiles by lazy {
         val rf = RunFiles(dir)
@@ -36,7 +38,7 @@ class IrisEngine(
         val tokens = PromptTokens(File(dir, "tok"), rf.embedFile())
         val env = Environment.create()
         try {
-            val exec = LiteRtExec(env, dir)
+            val exec = LiteRtExec(env, dir, lowGpuPriority = lowGpuPriority())
             val pipeline = IrisPipeline(exec, rf.engineConfig(), rf.host, tokens, availableBytes = ::memAvailableBytes)
             val random = Random(if (seed != 0L) seed else System.currentTimeMillis())
             val noise = FloatArray(HostOps.IMAGE_FLOATS) { random.nextGaussian().toFloat() }
@@ -63,7 +65,8 @@ class IrisEngine(
     }
 
     companion object {
-        fun load(id: String, dir: File): IrisEngine = IrisEngine(id, dir)
+        fun load(id: String, dir: File, lowGpuPriority: () -> Boolean = { false }): IrisEngine =
+            IrisEngine(id, dir, lowGpuPriority)
 
         private fun memAvailableBytes(): Long = runCatching {
             File("/proc/meminfo").useLines { lines ->

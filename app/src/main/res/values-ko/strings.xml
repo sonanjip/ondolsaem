@@ -202,4 +202,12 @@
     <string name="npu_selfcheck_running">점검 중… 이 화면을 열어 두세요</string>
     <string name="npu_selfcheck_copy">복사</string>
     <string name="npu_selfcheck_share">공유</string>
+    <string name="perf_title">성능 모드</string>
+    <string name="perf_desc">무거운 모델이 돌면 폰이 버벅일 수 있습니다. 인덱싱 같은 백그라운드 작업이 화면에 얼마나 양보할지 정합니다. 채팅과 검색처럼 기다리는 요청은 항상 최대 속도입니다.</string>
+    <string name="perf_auto">자동</string>
+    <string name="perf_auto_desc">화면이 켜져 있으면 백그라운드 작업이 항목 사이에 쉬고, 화면이 꺼지거나 Always on Display면 최대 속도로 돕니다.</string>
+    <string name="perf_model">모델 우선</string>
+    <string name="perf_model_desc">항상 최대 속도. 인덱싱이 가장 빠르지만 폰이 버벅일 수 있습니다.</string>
+    <string name="perf_ui">UI 우선</string>
+    <string name="perf_ui_desc">백그라운드 작업이 항상 항목 사이에 쉽니다. 인덱싱 시간이 약 2배가 됩니다.</string>
 </resources>

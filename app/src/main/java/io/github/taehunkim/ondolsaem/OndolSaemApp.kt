@@ -26,7 +26,8 @@ class HostContainer(val app: Application) {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val settings = HostSettings(app)
     val modelManager = ModelManager(app, settings)
-    val runtime = ModelRuntime(app, modelManager, settings, scope)
+    val governor = io.github.taehunkim.ondolsaem.runtime.LoadGovernor(app)
+    val runtime = ModelRuntime(app, modelManager, settings, scope, governor.cooldown) { governor.lowGpuPriority }
     val approvals = io.github.taehunkim.ondolsaem.service.Approvals(settings, scope)
     val caller = CallerCheck(app, approvals).also { c ->
         c.onRequest = { pkg -> Notifications.notify(app, Notifications.approvalId(pkg), Notifications.approvalRequest(app, registryLabel(pkg))) }
@@ -147,6 +148,19 @@ class HostContainer(val app: Application) {
         else Notifications.cancel(app, Notifications.ID_KEEP_BLOCKED)
     }
 
+    /** Follows the screen, temperature and performance mode. */
+    fun watchLoad() {
+        governor.start { runtime.gates.values.forEach { it.poke() } }
+        scope.launch {
+            settings.performanceMode.distinctUntilChanged().collect { mode ->
+                val wasLow = governor.lowGpuPriority
+                governor.setMode(mode)
+                // the decision model takes its GPU priority when it loads
+                if (wasLow != governor.lowGpuPriority) runtime.decision.trim()
+            }
+        }
+    }
+
     /** Runs the keep-alive foreground service while a "keep loaded" model is in memory. */
     fun watchKeepAlive() {
         scope.launch {
@@ -176,6 +190,7 @@ class OndolSaemApp : Application() {
         container = HostContainer(this)
         Notifications.ensureChannels(this)
         container.watchKeepAlive()
+        container.watchLoad()
     }
 
     override fun onTrimMemory(level: Int) {

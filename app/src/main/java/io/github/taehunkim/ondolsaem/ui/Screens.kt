@@ -1,5 +1,8 @@
 package io.github.taehunkim.ondolsaem.ui
 
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import io.github.taehunkim.ondolsaem.runtime.PerformanceMode
 import android.text.format.DateUtils
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -487,6 +490,7 @@ fun SettingsScreen(vm: HostViewModel) {
                 }
             }
         }
+        item { PerformanceSettings(vm) }
         item { NpuSettings(vm) }
         item {
             SectionCard(stringResource(R.string.settings_about)) {
@@ -496,6 +500,32 @@ fun SettingsScreen(vm: HostViewModel) {
                 Text(stringResource(R.string.settings_about_body), style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.width(1.dp))
                 Text(context.packageName, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PerformanceSettings(vm: HostViewModel) {
+    val mode by vm.performanceMode.collectAsState()
+    SectionCard(stringResource(R.string.perf_title)) {
+        Text(stringResource(R.string.perf_desc), style = MaterialTheme.typography.bodySmall)
+        PerformanceMode.entries.sortedBy { it != PerformanceMode.AUTO }.forEach { m ->
+            val (name, desc) = when (m) {
+                PerformanceMode.AUTO -> R.string.perf_auto to R.string.perf_auto_desc
+                PerformanceMode.MODEL_FIRST -> R.string.perf_model to R.string.perf_model_desc
+                PerformanceMode.UI_FIRST -> R.string.perf_ui to R.string.perf_ui_desc
+            }
+            Row(
+                Modifier.fillMaxWidth().selectable(selected = m == mode, role = Role.RadioButton) { vm.setPerformanceMode(m) }
+                    .testTag("perf_${m.name}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = m == mode, onClick = null)
+                Column(Modifier.padding(start = 12.dp, top = 6.dp, bottom = 6.dp)) {
+                    Text(stringResource(name), style = MaterialTheme.typography.bodyMedium)
+                    Text(stringResource(desc), style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }

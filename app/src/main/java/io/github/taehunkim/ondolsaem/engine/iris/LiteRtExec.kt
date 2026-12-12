@@ -18,6 +18,7 @@ class LiteRtExec(
     private val dir: File,
     private val programCache: File? = null,
     private val cacheRoles: List<String> = emptyList(),
+    private val lowGpuPriority: Boolean = false,
 ) : GraphExec {
 
     val cacheDecisions: MutableMap<String, String> = Collections.synchronizedMap(LinkedHashMap<String, String>())
@@ -53,6 +54,7 @@ class LiteRtExec(
                     serializationDir = cache?.absolutePath,
                     modelCacheKey = cache?.let { cacheKey(spec) },
                     serializeProgramCache = cache?.let { true },
+                    priority = if (lowGpuPriority) CompiledModel.GpuOptions.Priority.LOW else CompiledModel.GpuOptions.Priority.NORMAL,
                 )
             }
         }

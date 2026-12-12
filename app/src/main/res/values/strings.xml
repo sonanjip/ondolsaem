@@ -203,4 +203,12 @@
     <string name="npu_selfcheck_running">Checking… keep this screen open</string>
     <string name="npu_selfcheck_copy">Copy</string>
     <string name="npu_selfcheck_share">Share</string>
+    <string name="perf_title">Performance mode</string>
+    <string name="perf_desc">Heavy models can make the phone feel slow. This sets how much background work, such as indexing, gives way to the screen. Chat and searches you are waiting for always run at full speed.</string>
+    <string name="perf_auto">Automatic</string>
+    <string name="perf_auto_desc">Background work pauses between items while the screen is on, and runs at full speed with the screen off or on Always on Display.</string>
+    <string name="perf_model">Models first</string>
+    <string name="perf_model_desc">Always full speed. Fastest indexing; the phone may stutter.</string>
+    <string name="perf_ui">Screen first</string>
+    <string name="perf_ui_desc">Background work always pauses between items. Indexing takes about twice as long.</string>
 </resources>

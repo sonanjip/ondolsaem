@@ -2,6 +2,7 @@ package io.github.taehunkim.ondolsaem.runtime
 
 import io.github.taehunkim.ondolsaem.sdk.OndolSaem
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
@@ -89,5 +90,56 @@ class PriorityGateTest {
         rest.forEach { it.join(5_000) }
         assertEquals(listOf("b0"), order)
         assertEquals("free", gate.run(OndolSaem.PRIORITY_BACKGROUND, "a") { "free" })
+    }
+
+    private fun millis(block: () -> Unit): Long {
+        val t = System.nanoTime(); block(); return (System.nanoTime() - t) / 1_000_000
+    }
+
+    @Test fun backgroundWorkRestsAfterBackgroundWork() {
+        val gate = PriorityGate(Cooldown { 1f })
+        gate.run(OndolSaem.PRIORITY_BACKGROUND) { Thread.sleep(300) }
+        assertTrue(millis { gate.run(OndolSaem.PRIORITY_BACKGROUND) {} } >= 250)
+    }
+
+    @Test fun interactiveRequestsDoNotRestAndOvertakeARestingOne() {
+        val gate = PriorityGate(Cooldown { 1f })
+        val order = Collections.synchronizedList(ArrayList<String>())
+        gate.run(OndolSaem.PRIORITY_BACKGROUND) { Thread.sleep(300) }
+        val bg = thread { gate.run(OndolSaem.PRIORITY_BACKGROUND) { order += "bg" } }
+        Thread.sleep(50)
+        assertTrue(millis { gate.run(OndolSaem.PRIORITY_INTERACTIVE) { order += "fg" } } < 100)
+        bg.join(5_000)
+        assertEquals(listOf("fg", "bg"), order)
+    }
+
+    @Test fun interactiveWorkAddsNoRest() {
+        val gate = PriorityGate(Cooldown { 1f })
+        gate.run(OndolSaem.PRIORITY_INTERACTIVE) { Thread.sleep(300) }
+        assertTrue(millis { gate.run(OndolSaem.PRIORITY_BACKGROUND) {} } < 100)
+    }
+
+    @Test fun theRestIsSharedByEveryModel() {
+        val cooldown = Cooldown { 1f }
+        PriorityGate(cooldown).run(OndolSaem.PRIORITY_BACKGROUND) { Thread.sleep(300) }
+        assertTrue(millis { PriorityGate(cooldown).run(OndolSaem.PRIORITY_BACKGROUND) {} } >= 250)
+    }
+
+    @Test fun aRestEndsAtOnceWhenTheRatioDropsToZero() {
+        var ratio = 10f
+        val gate = PriorityGate(Cooldown { ratio })
+        gate.run(OndolSaem.PRIORITY_BACKGROUND) { Thread.sleep(200) }
+        val bg = thread { gate.run(OndolSaem.PRIORITY_BACKGROUND) {} }
+        Thread.sleep(100)
+        ratio = 0f
+        gate.poke()
+        assertTrue(millis { bg.join(5_000) } < 200)
+    }
+
+    @Test fun aRestIsCapped() {
+        var now = 0L
+        val cooldown = Cooldown(now = { now }) { 1f }
+        cooldown.worked(60_000)
+        assertEquals(Cooldown.MAX_REST_MS, cooldown.restLeftMs())
     }
 }

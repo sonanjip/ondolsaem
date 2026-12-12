@@ -55,6 +55,8 @@ class ModelRuntime(
     private val manager: ModelManager,
     private val settings: HostSettings,
     scope: CoroutineScope,
+    cooldown: Cooldown = Cooldown { 0f },
+    private val lowGpuPriority: () -> Boolean = { false },
 ) {
     private fun policy(category: String): suspend () -> Residency = { settings.residency(category).first() }
 
@@ -75,7 +77,7 @@ class ModelRuntime(
     )
 
     /** One request at a time per category, interactive first, background requests round-robin by app. */
-    val gates: Map<String, PriorityGate> = resources.keys.associateWith { PriorityGate() }
+    val gates: Map<String, PriorityGate> = resources.keys.associateWith { PriorityGate(cooldown) }
 
     private val litertCache get() = File(context.cacheDir, "litertlm")
 
@@ -105,7 +107,7 @@ class ModelRuntime(
     var deciderFactory: suspend (spec: ModelSpec, dir: File, file: File) -> Decider? = { spec, dir, file ->
         when (spec.id) {
             "nli-mdeberta-v3-w8", "nli-mdeberta-v3-q4" -> NliDecider(spec.id, file, File(dir, "tokenizer.json"))
-            "d1-omni-2b" -> LiteRtDecider(spec.id, dir)
+            "d1-omni-2b" -> LiteRtDecider(spec.id, dir, lowGpuPriority())
             // the text is cut to about the token window (Korean ~2 characters per token)
             "decide-gemma4-e2b" -> MediaPipeDecider(spec.id, context, file, maxTokens = 1024, maxChars = 1800)
             "decide-eg2-740m" -> MediaPipeDecider(spec.id, context, file, maxTokens = 512, maxChars = 900)
@@ -118,7 +120,7 @@ class ModelRuntime(
             else -> null
         }
     }
-    var imageGenFactory: suspend (spec: ModelSpec, dir: File) -> ImageGenEngine? = { spec, dir -> IrisEngine.load(spec.id, dir) }
+    var imageGenFactory: suspend (spec: ModelSpec, dir: File) -> ImageGenEngine? = { spec, dir -> IrisEngine.load(spec.id, dir, lowGpuPriority) }
     var speechFactory: suspend (asrDir: File?) -> SpeechTools = { SherpaSpeech(context, it, 2) }
 
     suspend fun activeSpec(category: String): ModelSpec? = ModelCatalog.byId(settings.activeModelId(category).first())

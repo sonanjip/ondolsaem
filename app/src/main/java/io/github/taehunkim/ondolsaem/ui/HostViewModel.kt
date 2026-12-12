@@ -1,5 +1,6 @@
 package io.github.taehunkim.ondolsaem.ui
 
+import io.github.taehunkim.ondolsaem.runtime.PerformanceMode
 import android.app.ActivityManager
 import android.app.Application
 import android.net.ConnectivityManager
@@ -46,6 +47,9 @@ class HostViewModel(app: Application) : AndroidViewModel(app) {
     val npuStates = c.modelManager.npuStates
     /** This phone's NPU chip, or null when no NPU builds apply. */
     val npuDevice = c.modelManager.npuDevice
+    val performanceMode: StateFlow<PerformanceMode> = c.settings.performanceMode.state(PerformanceMode.AUTO)
+    fun setPerformanceMode(m: PerformanceMode) { viewModelScope.launch { c.settings.setPerformanceMode(m) } }
+
     val useNpu: StateFlow<Boolean> = c.settings.useNpu.state(true)
     fun setUseNpu(on: Boolean) {
         viewModelScope.launch {

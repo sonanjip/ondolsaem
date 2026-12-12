@@ -97,6 +97,20 @@ LiteRT-LM models can run on the phone's NPU when an NPU build exists for its chi
 - **Self-check.** Settings › NPU › "Check the NPU" (`runtime/NpuSelfCheck`) is for phones that cannot be connected to a computer. For each downloaded NPU build it loads the CPU, GPU and NPU builds one at a time without fallback (`OnlyBackend`), embeds the same Korean and English documents, queries, a picture and a 1,550-character document, times them, and compares each vector with the CPU's. Verdict: identical to the CPU means the NPU did not run; a worst cosine of at least 0.98, or within 0.01 of the GPU's (the GPU already differs from the CPU, 0.976 on the picture on the emulator), means clients keep their index. A chat model's NPU build is loaded and asked one short question (first token time, tokens per second). The report adds the phone, chip, search result, NPU library files and the process's LiteRT/QNN log lines, and can be copied or shared.
 - **Clients.** The model id stays the same on the NPU: an NPU build is the same model with another compiler and quantization, so its vectors must stay close to the CPU build's for clients to keep their index. The self-check and `NpuParityTest` (`scripts/npu-check.sh`, over adb) check this on the phone; the emulator has no NPU.
 
+## Performance mode
+
+Mobile GPUs hardly preempt and a model saturates the memory bus, so the UI stutters while models run. LiteRT-LM (chat and embeddings) has no option to cap its GPU use, so the host instead rests between **background** requests, which works for every engine. Interactive requests never wait.
+
+`LoadGovernor` follows the screen (`isInteractive`; Always on Display counts as off), the thermal status and the setting, and gives a rest ratio; the `Cooldown` shared by all gates makes the next background request wait `last work × ratio`, at most 10 s:
+
+| Mode | Screen on | Screen off / AOD |
+|---|---|---|
+| Automatic (default) | 1, or 2 from thermal MODERATE | 0, or 2 from thermal SEVERE |
+| Models first | 0 | 0 |
+| Screen first | 1, or 2 from thermal SEVERE | same |
+
+A change wakes waiting requests (`PriorityGate.poke`). Outside Models first, the LiteRT `CompiledModel` graphs (image generation, d1-Omni) also ask for low GPU priority, a hint the driver may ignore. Limits: a single long request (a video clip, a recording, an image) is not interrupted, and the resting time is per request, not a GPU share measured by the system.
+
 ## Residency
 
 Per category: keep loaded, unload right after use, or unload after 1, 2, 5 or 15 minutes (default 2). A request for an unloaded model loads it again; clients do not manage this. Each category holds one model in a `LeasedResource`: every request takes a lease, and the idle timer starts when the last lease is returned. Requests of one category run one at a time through a `PriorityGate`, where waiting interactive requests go first (in arrival order) and waiting background requests are served round-robin by app: each app has its own queue, so one app indexing thousands of files delays another app's indexing by at most one request per turn. A waiter that is interrupted (a cancelled chat) leaves its queue.
