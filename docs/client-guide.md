@@ -48,6 +48,8 @@ or chat. `MODEL_BUSY` signals short contention, `MODEL_QUOTA` signals an extende
 `MODEL_FOREGROUND_REQUIRED` asks the client to wait for an open screen. `INPUT_TOO_LONG` allows clients to split
 the affected input. `MODEL_REJECTED` exposes other AICore request failures. The SDK removes the wire delay
 prefix from the exception's display message. Hosts below API 7 can still answer using the original generic errors.
+If the user chose a fallback model in OndolSaem, the limit is not reported: that model answers, and
+`activeModel(LLM)` still names Gemini Nano. Keep handling `MODEL_QUOTA`, which is the default.
 See [AICore quotas and foreground rules](https://developers.google.com/ml-kit/genai#quota-per-application).
 
 ## Speech language (API 5, SDK 0.7.0 / host 0.9.0)

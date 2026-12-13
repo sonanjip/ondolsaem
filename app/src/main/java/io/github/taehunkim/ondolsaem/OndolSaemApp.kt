@@ -93,7 +93,7 @@ class HostContainer(val app: Application) {
     suspend fun deleteNpu(id: String) {
         val spec = ModelCatalog.byId(id) ?: return
         val active = settings.activeModelId(spec.category).first() == id
-        if (active) runtime.unload(spec.category)
+        if (active || isLoaded(spec.category, id)) runtime.unload(spec.category)
         modelManager.deleteNpu(id)
         if (active && spec.category == Categories.EMBEDDING) notifier.notify(runtime.modelInfo(spec.category))
     }
@@ -106,10 +106,13 @@ class HostContainer(val app: Application) {
         notifier.notify(runtime.modelInfo(Categories.EMBEDDING))
     }
 
+    /** Also true for a model that is loaded without being the chosen one (the Gemini Nano fallback). */
+    private fun isLoaded(category: String, id: String) = runtime.resources[category]?.state?.value?.key?.substringBefore('|') == id
+
     suspend fun deleteModel(id: String) {
         val spec = ModelCatalog.byId(id) ?: return
         val active = settings.activeModelId(spec.category).first() == id
-        if (active) runtime.unload(spec.category)
+        if (active || isLoaded(spec.category, id)) runtime.unload(spec.category)
         modelManager.delete(id)
         if (active) notifier.notify(runtime.modelInfo(spec.category))
     }

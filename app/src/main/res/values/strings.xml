@@ -211,4 +211,9 @@
     <string name="perf_model_desc">Always full speed. Fastest indexing; the phone may stutter.</string>
     <string name="perf_ui">Screen first</string>
     <string name="perf_ui_desc">Background work always pauses between items. Indexing takes about twice as long.</string>
+    <string name="dash_loaded_model">Loaded now</string>
+    <string name="nano_fallback_title">Use another model at the usage limit</string>
+    <string name="nano_fallback_none_installed">No other chat model is installed. Download one below first.</string>
+    <string name="nano_fallback_pick">Choose the model to use.</string>
+    <string name="nano_fallback_no_images">Not used for requests with images</string>
 </resources>

@@ -1,7 +1,6 @@
 package io.github.taehunkim.ondolsaem.service
 
 import com.google.mlkit.genai.common.GenAiException
-import io.github.taehunkim.ondolsaem.catalog.ModelSource
 
 import android.app.Service
 import android.content.Intent
@@ -39,6 +38,8 @@ import io.github.taehunkim.ondolsaem.engine.Cue
 import io.github.taehunkim.ondolsaem.engine.TurnRole
 import io.github.taehunkim.ondolsaem.runtime.Lease
 import io.github.taehunkim.ondolsaem.runtime.ModelNotReadyException
+import io.github.taehunkim.ondolsaem.runtime.NanoCooldownException
+import io.github.taehunkim.ondolsaem.runtime.NanoQuota
 import io.github.taehunkim.ondolsaem.sdk.DecisionRequest
 import io.github.taehunkim.ondolsaem.sdk.HostErrors
 import io.github.taehunkim.ondolsaem.sdk.OndolSaem
@@ -86,27 +87,12 @@ class HostService : Service() {
         }
     }
 
-    private val nanoQuota by lazy { getSharedPreferences("aicore_quota", MODE_PRIVATE) }
-
-    private suspend fun checkNanoQuota(category: String) {
-        if (category != Categories.LLM || runtime.activeSpec(category)?.source !is ModelSource.AiCore) return
-        val remaining = nanoQuota.getLong("until", 0) - System.currentTimeMillis()
-        if (remaining > 0) throw NanoCooldown(remaining)
-    }
-
-    private class NanoCooldown(val millis: Long) : Exception("Gemini Nano usage limit")
-
     private fun nanoError(e: GenAiException): Pair<Int, String> {
         val delay = e.retryDelay?.toMillis()?.coerceAtLeast(0) ?: 0
         return when (e.errorCode) {
             GenAiException.ErrorCode.BUSY -> OndolSaem.Errors.MODEL_BUSY to "$delay:Gemini Nano is busy"
             GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED -> {
-                val wait = delay.takeIf { it > 0 } ?: 3_600_000L
-                synchronized(nanoQuota) {
-                    val until = maxOf(nanoQuota.getLong("until", 0), System.currentTimeMillis() + wait)
-                    nanoQuota.edit().putLong("until", until).commit()
-                }
-                OndolSaem.Errors.MODEL_QUOTA to "$wait:Gemini Nano usage limit"
+                OndolSaem.Errors.MODEL_QUOTA to "${NanoQuota.waitMillis(e)}:Gemini Nano usage limit"
             }
             GenAiException.ErrorCode.BACKGROUND_USE_BLOCKED ->
                 OndolSaem.Errors.MODEL_FOREGROUND_REQUIRED to "Gemini Nano requires the app to be open"
@@ -119,7 +105,7 @@ class HostService : Service() {
     }
 
     private fun mapError(e: Throwable): RuntimeException = when (e) {
-        is NanoCooldown -> HostErrors.encode(OndolSaem.Errors.MODEL_QUOTA, "${e.millis}:${e.message}")
+        is NanoCooldownException -> HostErrors.encode(OndolSaem.Errors.MODEL_QUOTA, "${e.millis}:${e.message}")
         is GenAiException -> nanoError(e).let { (code, message) -> HostErrors.encode(code, message) }
         is SecurityException -> e
         is ModelNotReadyException -> HostErrors.encode(OndolSaem.Errors.MODEL_NOT_READY, e.message)
@@ -187,7 +173,7 @@ class HostService : Service() {
         override fun acquire(category: String, clientToken: IBinder): ILease {
             val pkg = caller.require()
             registry.touch(pkg, category)
-            val lease = try { runBlocking { checkNanoQuota(category); runtime.lease(category, pkg) } } catch (e: Exception) { throw mapError(e) }
+            val lease = try { runBlocking { runtime.lease(category, pkg) } } catch (e: Exception) { throw mapError(e) }
             return LeaseStub(lease, clientToken)
         }
     }
@@ -377,20 +363,14 @@ class HostService : Service() {
                     val history = request.historyTexts.orEmpty().indices.map { i ->
                         ChatTurn(if (request.historyRoles[i] == 0) TurnRole.USER else TurnRole.ASSISTANT, request.historyTexts[i])
                     }
-                    checkNanoQuota(Categories.LLM)
-                    val chatLease = runtime.chat(pkg)
-                    try {
-                        chatLease.value.reply(
-                            "$pkg|${request.conversationKey}", request.system.orEmpty(), history,
-                            ChatTurn(TurnRole.USER, request.userText.orEmpty(), images), parseTools(request.toolsJson, tools),
-                        ).collect { ev ->
-                            when (ev) {
-                                is ChatEvent.Token -> callback.onToken(ev.text)
-                                is ChatEvent.ToolRan -> callback.onToolRan(ev.name, ev.args, ev.result)
-                            }
+                    runtime.reply(
+                        pkg, "$pkg|${request.conversationKey}", request.system.orEmpty(), history,
+                        ChatTurn(TurnRole.USER, request.userText.orEmpty(), images), parseTools(request.toolsJson, tools),
+                    ) { ev ->
+                        when (ev) {
+                            is ChatEvent.Token -> callback.onToken(ev.text)
+                            is ChatEvent.ToolRan -> callback.onToolRan(ev.name, ev.args, ev.result)
                         }
-                    } finally {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { chatLease.closeAndWait() }
                     }
                     ok = true
                     runCatching { callback.onDone() }

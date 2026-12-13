@@ -71,6 +71,8 @@ class LeasedResource<T : AutoCloseable>(
     private var unloadAt: Long? = null
     private var loadedKb: Long? = null
     private var loadedAt = 0L
+    /** Counts unloads: a lease on an unloaded resource must not give back the one loaded after it. */
+    private var generation = 0
 
     private val _state = MutableStateFlow<ResidentState?>(null)
     val state: StateFlow<ResidentState?> = _state.asStateFlow()
@@ -89,10 +91,11 @@ class LeasedResource<T : AutoCloseable>(
             loaded
         }
         holders[owner] = (holders[owner] ?: 0) + 1
+        val leased = generation
         publish()
         Lease.withJob(res) {
             val j = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { release(owner) }
+                kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) { release(owner, leased) }
             }
             synchronized(pendingReleases) { pendingReleases += j }
             j.invokeOnCompletion { synchronized(pendingReleases) { pendingReleases.remove(j) } }
@@ -109,7 +112,8 @@ class LeasedResource<T : AutoCloseable>(
         }
     }
 
-    private suspend fun release(owner: String) = mutex.withLock {
+    private suspend fun release(owner: String, leased: Int) = mutex.withLock {
+        if (leased != generation) return@withLock
         val n = (holders[owner] ?: 0) - 1
         if (n > 0) holders[owner] = n else holders.remove(owner)
         if (holders.isNotEmpty() || current == null) { publish(); return@withLock }
@@ -163,6 +167,7 @@ class LeasedResource<T : AutoCloseable>(
             Log.i(TAG, "$name unloaded")
         }
         current = null; currentKey = null; loadedKb = null
+        generation++
         holders.clear()
         publish()
     }

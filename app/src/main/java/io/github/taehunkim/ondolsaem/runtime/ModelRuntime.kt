@@ -2,6 +2,7 @@ package io.github.taehunkim.ondolsaem.runtime
 
 import android.content.Context
 import android.os.Debug
+import com.google.mlkit.genai.common.GenAiException
 import io.github.taehunkim.ondolsaem.ModelInfo
 import io.github.taehunkim.ondolsaem.catalog.ModelCatalog
 import io.github.taehunkim.ondolsaem.catalog.ModelCategories
@@ -14,6 +15,9 @@ import io.github.taehunkim.ondolsaem.engine.NliDecider
 import io.github.taehunkim.ondolsaem.engine.LiteRtDecider
 import io.github.taehunkim.ondolsaem.engine.MediaPipeDecider
 import io.github.taehunkim.ondolsaem.engine.CascadeDecider
+import io.github.taehunkim.ondolsaem.engine.ChatEvent
+import io.github.taehunkim.ondolsaem.engine.ChatTool
+import io.github.taehunkim.ondolsaem.engine.ChatTurn
 import io.github.taehunkim.ondolsaem.engine.Embedder
 import io.github.taehunkim.ondolsaem.engine.FaceEngine
 import io.github.taehunkim.ondolsaem.engine.GeminiNanoChatModel
@@ -30,9 +34,13 @@ import io.github.taehunkim.ondolsaem.engine.SpeechTools
 import io.github.taehunkim.ondolsaem.sdk.OndolSaem.Categories
 import io.github.taehunkim.ondolsaem.settings.HostSettings
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
 
 /** The category has no usable model (not selected, not downloaded, or not implemented). */
@@ -218,14 +226,103 @@ class ModelRuntime(
             ?: throw ModelNotReadyException(Categories.EMBEDDING, "unsupported embedding model ${spec.id}")
     }
 
-    suspend fun chat(owner: String): Lease<ChatModel> {
-        evictIdleHeavyModels(Categories.LLM)
+    val nanoQuota = NanoQuota(context.getSharedPreferences("aicore_quota", Context.MODE_PRIVATE))
+
+    /** Guards the choice of chat model, so that one request cannot replace the model another is replying with. */
+    private val chatSwitch = Mutex()
+
+    /** The model of the reply in progress (replies are serialized by the chat gate). */
+    private var replying: ModelSpec? = null
+
+    /** The model that stands in for Gemini Nano at its usage limit, if the user chose one that can take the request. */
+    private suspend fun nanoFallback(images: Boolean): ModelSpec? {
+        if (!settings.nanoFallbackEnabled.first()) return null
+        val spec = ModelCatalog.byId(settings.nanoFallbackModelId.first()) ?: return null
+        if (spec.category != Categories.LLM || spec.source is ModelSource.AiCore || !usable(spec)) return null
+        return spec.takeIf { !images || it.vision }
+    }
+
+    /** The model to answer with now: the chosen one, or the fallback while Gemini Nano is at its usage limit. */
+    private suspend fun routeChat(images: Boolean): ModelSpec {
         val spec = requireSpec(Categories.LLM)
+        if (spec.source !is ModelSource.AiCore) return spec
+        val remaining = nanoQuota.remaining()
+        if (remaining <= 0) return spec
+        return nanoFallback(images) ?: throw NanoCooldownException(remaining)
+    }
+
+    private suspend fun loadChat(spec: ModelSpec, owner: String): Lease<ChatModel> {
         val file = manager.file(spec) ?: File("")
         val ctx = effectiveContextTokens(spec, settings.chatContextTokens.first())
         val npu = if (spec.source is ModelSource.AiCore) null else npu(spec)
         return llm.acquire("${spec.id}|$ctx" + if (npu != null) "|npu" else "", owner) { chatFactory(spec, file, ctx, npu) }
             ?: throw ModelNotReadyException(Categories.LLM, "chat model ${spec.id} did not load")
+    }
+
+    suspend fun chat(owner: String): Lease<ChatModel> {
+        evictIdleHeavyModels(Categories.LLM)
+        return chatSwitch.withLock {
+            replying?.let { return@withLock loadChat(it, owner) }
+            try {
+                loadChat(routeChat(images = false), owner)
+            } catch (e: GenAiException) {
+                if (!NanoQuota.isLimit(e)) throw e
+                nanoQuota.record(e)
+                loadChat(nanoFallback(images = false) ?: throw e, owner)
+            }
+        }
+    }
+
+    /**
+     * Answers one chat request. When Gemini Nano hits its usage limit before any text or tool call, the request is
+     * answered once more by the fallback model; after that a second answer would repeat text or actions.
+     */
+    suspend fun reply(
+        owner: String,
+        conversationKey: String,
+        system: String,
+        history: List<ChatTurn>,
+        user: ChatTurn,
+        tools: List<ChatTool>,
+        onEvent: (ChatEvent) -> Unit,
+    ) {
+        var started = false
+        val watched = tools.map { tool ->
+            object : ChatTool by tool {
+                override fun execute(args: org.json.JSONObject): String {
+                    started = true
+                    return tool.execute(args)
+                }
+            }
+        }
+        val images = user.images.isNotEmpty()
+        var retried = false
+        while (true) {
+            evictIdleHeavyModels(Categories.LLM)
+            var lease: Lease<ChatModel>? = null
+            try {
+                val model = chatSwitch.withLock {
+                    val spec = routeChat(images)
+                    replying = spec
+                    loadChat(spec, owner).also { lease = it }.value
+                }
+                model.reply(conversationKey, system, history, user, watched).collect {
+                    started = true
+                    onEvent(it)
+                }
+                return
+            } catch (e: GenAiException) {
+                if (!NanoQuota.isLimit(e)) throw e
+                nanoQuota.record(e)
+                if (started || retried || nanoFallback(images) == null) throw e
+                retried = true
+            } finally {
+                withContext(NonCancellable) {
+                    chatSwitch.withLock { replying = null }
+                    lease?.closeAndWait()
+                }
+            }
+        }
     }
 
     suspend fun ocr(owner: String): Lease<OcrEngine> {

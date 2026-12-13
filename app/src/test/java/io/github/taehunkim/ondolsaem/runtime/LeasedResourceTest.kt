@@ -71,6 +71,16 @@ class LeasedResourceTest {
         assertTrue(firstRes.closed)
     }
 
+    @Test fun aLeaseOnAReplacedResourceDoesNotReturnTheNewOne() = runTest {
+        val res = LeasedResource<Res>("t", backgroundScope, clock = { testScheduler.currentTime }) { Residency.IMMEDIATE }
+        val old = res.acquire("a", "app") { Res() }!!
+        val new = res.acquire("b", "app") { Res() }!!
+        old.close(); runCurrent()
+        assertTrue("still leased", res.isLoaded)
+        new.close(); runCurrent()
+        assertFalse(res.isLoaded)
+    }
+
     @Test fun trimOnlyWhenIdle() = runTest {
         val res = LeasedResource<Res>("t", backgroundScope, clock = { testScheduler.currentTime }) { Residency.KEEP }
         val l = res.acquire("k") { Res() }!!

@@ -24,6 +24,8 @@ class HostSettings(private val context: Context) {
     private fun residencyKey(category: String) = stringPreferencesKey("residency_$category")
     private val hfTokenKey = stringPreferencesKey("hf_token")
     private val chatContextKey = intPreferencesKey("chat_context_tokens")
+    private val nanoFallbackKey = androidx.datastore.preferences.core.booleanPreferencesKey("nano_fallback")
+    private val nanoFallbackModelKey = stringPreferencesKey("nano_fallback_model")
     private val clientsKey = stringSetPreferencesKey("clients")
     private val approvalsKey = stringPreferencesKey("approvals")
     private val lastVersionKey = intPreferencesKey("last_version_code")
@@ -74,6 +76,12 @@ class HostSettings(private val context: Context) {
     /** Context window of the chat model (tokens): longer chats need more memory. */
     val chatContextTokens: Flow<Int> = store.data.map { it[chatContextKey] ?: DEFAULT_CHAT_CONTEXT }
     suspend fun setChatContextTokens(n: Int) { store.edit { it[chatContextKey] = n } }
+
+    /** At Gemini Nano's usage limit, answer with [nanoFallbackModelId] until the limit resets. */
+    val nanoFallbackEnabled: Flow<Boolean> = store.data.map { it[nanoFallbackKey] ?: false }
+    suspend fun setNanoFallbackEnabled(on: Boolean) { store.edit { it[nanoFallbackKey] = on } }
+    val nanoFallbackModelId: Flow<String> = store.data.map { it[nanoFallbackModelKey].orEmpty() }
+    suspend fun setNanoFallbackModelId(id: String) { store.edit { it[nanoFallbackModelKey] = id } }
 
     /** Run models on the NPU when their NPU build for this phone is downloaded (else GPU, then CPU). */
     val useNpu: Flow<Boolean> = store.data.map { it[useNpuKey] ?: true }

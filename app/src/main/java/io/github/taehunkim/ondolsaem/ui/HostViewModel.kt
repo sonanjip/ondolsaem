@@ -135,6 +135,8 @@ class HostViewModel(app: Application) : AndroidViewModel(app) {
     val clients: StateFlow<Map<String, Set<String>>> = settings.clients.state(emptyMap())
     val hfToken: StateFlow<String> = settings.hfToken.state("")
     val chatContext: StateFlow<Int> = settings.chatContextTokens.state(0)
+    val nanoFallback: StateFlow<Boolean> = settings.nanoFallbackEnabled.state(false)
+    val nanoFallbackModel: StateFlow<String> = settings.nanoFallbackModelId.state("")
 
     fun isMetered(): Boolean = getApplication<Application>().getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered
 
@@ -167,6 +169,9 @@ class HostViewModel(app: Application) : AndroidViewModel(app) {
             c.runtime.llm.trim() // reloads with the new size on next use
         }
     }
+
+    fun setNanoFallback(on: Boolean) { viewModelScope.launch { settings.setNanoFallbackEnabled(on) } }
+    fun setNanoFallbackModel(id: String) { viewModelScope.launch { settings.setNanoFallbackModelId(id) } }
 
     fun forgetClient(pkg: String) { viewModelScope.launch { settings.forgetClient(pkg) } }
 

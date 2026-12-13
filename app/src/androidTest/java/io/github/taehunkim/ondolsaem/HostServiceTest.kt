@@ -1,6 +1,7 @@
 package io.github.taehunkim.ondolsaem
 
 import android.graphics.Bitmap
+import com.google.mlkit.genai.common.GenAiException
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import io.github.taehunkim.ondolsaem.engine.ChatEvent
@@ -156,6 +157,9 @@ class HostServiceTest {
         container.apiVersion = OndolSaem.API_VERSION
         container.minClientApi = HostContainer.MIN_CLIENT_API
         runtime.readyOverride = null
+        runtime.nanoQuota.clear()
+        container.settings.setNanoFallbackEnabled(false)
+        container.settings.setActiveModel(Categories.LLM, "chat-gemma4-e2b")
         client.disconnect()
         for (c in listOf(Categories.EMBEDDING, Categories.LLM, Categories.OCR, Categories.ASR, Categories.FACE, Categories.DECISION, Categories.IMAGE_GEN)) runtime.unload(c)
     }
@@ -371,6 +375,106 @@ class HostServiceTest {
         assertTrue(client.connected.value)
         withTimeout(5_000) { while (client.connected.value) delay(50) }
         assertEquals(OndolSaem.API_VERSION, client.apiVersion())
+    }
+
+    // ---- Gemini Nano usage limit -----------------------------------------------------------------------------
+
+    /** Answers with its name; Nano can be told to hit the usage limit, before or after it has said something. */
+    private class NamedChat(private val name: String) : ChatModel {
+        override val supportsImages = true
+        var limit = false
+        var sayFirst = false
+        var toolFirst = false
+        var calls = 0
+        override fun reply(conversationKey: String, system: String, history: List<ChatTurn>, user: ChatTurn, tools: List<ChatTool>): Flow<ChatEvent> =
+            flow {
+                calls++
+                if (toolFirst) tools.first().execute(JSONObject())
+                if (sayFirst) emit(ChatEvent.Token("partial "))
+                if (limit) throw GenAiException("limit", null, GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED)
+                emit(ChatEvent.Token(name))
+            }
+        override fun reset() {}
+        override fun close() {}
+    }
+
+    private val nano = NamedChat("nano")
+    private val gemma = NamedChat("gemma")
+
+    private suspend fun useNano(fallback: Boolean) {
+        runtime.chatFactory = { spec, _, _, _ -> if (spec.id == "chat-gemini-nano") nano else gemma }
+        runtime.nanoQuota.clear()
+        container.settings.setActiveModel(Categories.LLM, "chat-gemini-nano")
+        container.settings.setNanoFallbackModelId("chat-gemma4-e2b")
+        container.settings.setNanoFallbackEnabled(fallback)
+    }
+
+    private suspend fun ask(out: StringBuilder = StringBuilder(), tools: List<ToolSpec> = emptyList(), runs: () -> Unit = {}): String {
+        client.chat("c", "", emptyList(), "hi", tools = tools) { _, _ -> runs(); "done" }
+            .collect { if (it is ChatStreamEvent.Token) out.append(it.text) }
+        return out.toString()
+    }
+
+    private suspend fun assertLimit(block: suspend () -> Unit) {
+        try { block(); fail("expected MODEL_QUOTA") } catch (e: HostCallException) {
+            assertEquals(OndolSaem.Errors.MODEL_QUOTA, e.code)
+        }
+    }
+
+    @Test fun theFallbackAnswersUntilTheUsageLimitResets() = runBlocking {
+        useNano(fallback = true)
+        assertEquals("nano", ask())
+        nano.limit = true
+        assertEquals("the same request is answered again", "gemma", ask())
+        assertEquals("gemma", ask())
+        assertEquals("Nano is not asked during the limit", 2, nano.calls)
+        assertEquals("the chosen model stays", "chat-gemini-nano", client.activeModel(Categories.LLM)!!.id)
+        client.acquire(Categories.LLM).close()
+        nano.limit = false
+        val later = System.currentTimeMillis() + 2 * 3600_000L
+        runtime.nanoQuota.clock = { later }
+        try { assertEquals("nano", ask()) } finally { runtime.nanoQuota.clock = System::currentTimeMillis }
+    }
+
+    @Test fun aClientLeaseTakenBeforeTheLimitStillGetsAnAnswer() = runBlocking {
+        useNano(fallback = true)
+        val lease = client.acquire(Categories.LLM)
+        nano.limit = true
+        assertEquals("gemma", ask())
+        lease.close()
+        client.acquire(Categories.LLM).close()
+    }
+
+    @Test fun withoutAFallbackTheUsageLimitIsReported() = runBlocking {
+        useNano(fallback = false)
+        nano.limit = true
+        assertLimit { ask() }
+        assertLimit { ask() }
+        assertLimit { client.acquire(Categories.LLM).close() }
+        assertEquals(1, nano.calls)
+        assertEquals(0, gemma.calls)
+        runtime.nanoQuota.clear()
+    }
+
+    @Test fun anAnswerThatAlreadyStartedIsNotRepeated() = runBlocking {
+        useNano(fallback = true)
+        nano.limit = true; nano.sayFirst = true
+        val out = StringBuilder()
+        assertLimit { ask(out) }
+        assertEquals("partial ", out.toString())
+        assertEquals(0, gemma.calls)
+        assertEquals("the next request uses the fallback", "gemma", ask())
+        runtime.nanoQuota.clear()
+    }
+
+    @Test fun aToolThatAlreadyRanIsNotRunAgain() = runBlocking {
+        useNano(fallback = true)
+        nano.limit = true; nano.toolFirst = true
+        var runs = 0
+        assertLimit { ask(tools = listOf(ToolSpec("move", "moves", """{"type":"object","properties":{}}"""))) { runs++ } }
+        assertEquals(1, runs)
+        assertEquals(0, gemma.calls)
+        runtime.nanoQuota.clear()
     }
 
     // ---- versions --------------------------------------------------------------------------------------------

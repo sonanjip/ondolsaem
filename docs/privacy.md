@@ -45,3 +45,4 @@ Speech requests may include a language code; it is used only for local SenseVoic
 
 After AICore reports a long Gemini Nano usage limit, OndolSaem keeps the next permitted attempt time locally.
 It uses this timestamp across clients and process restarts. The timestamp contains no prompts or responses.
+If a fallback model is chosen for that time, the same prompts and images are processed by it inside OndolSaem.

@@ -1,5 +1,7 @@
 package io.github.taehunkim.ondolsaem.ui
 
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import io.github.taehunkim.ondolsaem.runtime.PerformanceMode
@@ -135,6 +137,10 @@ fun DashboardScreen(vm: HostViewModel) {
             val spec = vm.spec(active[cat.id])
             SectionCard(stringResource(cat.titleRes)) {
                 Text(spec?.displayName ?: stringResource(R.string.dash_no_model), style = MaterialTheme.typography.bodyMedium)
+                val loaded = vm.spec(st?.key?.substringBefore('|'))
+                if (loaded != null && loaded.id != spec?.id) {
+                    KeyValue(stringResource(R.string.dash_loaded_model), loaded.displayName)
+                }
                 if (st == null) {
                     Text(stringResource(R.string.dash_not_loaded), style = MaterialTheme.typography.bodySmall)
                 } else {
@@ -164,6 +170,8 @@ fun ModelsScreen(vm: HostViewModel) {
     val active by vm.activeIds.collectAsState()
     val residency by vm.residency.collectAsState()
     val ctx by vm.chatContext.collectAsState()
+    val fallbackOn by vm.nanoFallback.collectAsState()
+    val fallbackId by vm.nanoFallbackModel.collectAsState()
     val clients by vm.clients.collectAsState() // for the model-change warning
     val npuStates by vm.npuStates.collectAsState()
     val useNpu by vm.useNpu.collectAsState()
@@ -205,6 +213,13 @@ fun ModelsScreen(vm: HostViewModel) {
                         onCancel = { vm.cancelDownload(spec.id) },
                         onDelete = { vm.delete(spec.id) },
                     )
+                    if (spec.source is ModelSource.AiCore && cat.id == io.github.taehunkim.ondolsaem.sdk.OndolSaem.Categories.LLM && active[cat.id] == spec.id) {
+                        NanoFallbackOption(
+                            fallbackOn, fallbackId,
+                            ModelCatalog.ofCategory(cat.id).filter { it.source !is ModelSource.AiCore && states[it.id] is ModelState.Installed },
+                            onToggle = vm::setNanoFallback, onPick = vm::setNanoFallbackModel,
+                        )
+                    }
                     val npuState = npuStates[spec.id]
                     val soc = vm.npuDevice?.soc
                     if (npuState != null && soc != null && useNpu && states[spec.id] is ModelState.Installed) NpuRow(
@@ -347,6 +362,41 @@ private fun ModelRow(
         if (selected && !usable && state !is ModelState.Unavailable) {
             Text(stringResource(R.string.model_selected_missing), color = MaterialTheme.colorScheme.error,
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(start = 48.dp))
+        }
+    }
+}
+
+/** Under Gemini Nano: which installed model answers while Nano is at its usage limit. */
+@Composable
+private fun NanoFallbackOption(on: Boolean, selectedId: String, installed: List<ModelSpec>, onToggle: (Boolean) -> Unit, onPick: (String) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(start = 48.dp).testTag("nano_fallback")) {
+        Row(
+            Modifier.fillMaxWidth().toggleable(value = on, role = Role.Switch, onValueChange = onToggle).testTag("nano_fallback_switch"),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(stringResource(R.string.nano_fallback_title), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            Switch(checked = on, onCheckedChange = null)
+        }
+        if (!on) return@Column
+        if (installed.isEmpty()) {
+            Text(stringResource(R.string.nano_fallback_none_installed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            return@Column
+        }
+        installed.forEach { spec ->
+            Row(
+                Modifier.fillMaxWidth().selectable(selected = spec.id == selectedId, role = Role.RadioButton) { onPick(spec.id) }
+                    .padding(vertical = 4.dp).testTag("nano_fallback_${spec.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = spec.id == selectedId, onClick = null)
+                Column(Modifier.padding(start = 8.dp)) {
+                    Text(spec.displayName, style = MaterialTheme.typography.bodyMedium)
+                    if (!spec.vision) Text(stringResource(R.string.nano_fallback_no_images), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (installed.none { it.id == selectedId }) {
+            Text(stringResource(R.string.nano_fallback_pick), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
         }
     }
 }
