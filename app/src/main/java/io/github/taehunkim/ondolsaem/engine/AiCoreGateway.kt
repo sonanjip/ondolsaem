@@ -24,6 +24,8 @@ interface NanoChatSession : AutoCloseable {
     val supportsFunctionCalling: Boolean
     val tokenLimit: Int
 
+    suspend fun inputTokens(request: GenerateContentRequest): Int? = null
+
     fun generateStream(request: GenerateContentRequest): Flow<NanoStreamChunk>
     suspend fun clearCaches()
 }
@@ -68,8 +70,6 @@ class MlKitAiCoreGateway(
             val functionCalling = Feature.FUNCTION_CALLING in features
             val tokenLimit = runCatching { client.getTokenLimit() }.getOrNull()
                 ?.takeIf { it > 0 } ?: GeminiNanoChatModel.MAX_CONTEXT_TOKENS
-            runCatching { client.warmup() }
-                .onFailure { Log.w(TAG, "AICore warmup failed; continuing", it) }
             Log.i(
                 TAG,
                 "AICore Gemini Nano ready (systemPrompt=$systemPrompt, functionCalling=$functionCalling, tokenLimit=$tokenLimit)",
@@ -93,6 +93,8 @@ class MlKitAiCoreGateway(
         override val supportsFunctionCalling: Boolean,
         override val tokenLimit: Int,
     ) : NanoChatSession {
+        override suspend fun inputTokens(request: GenerateContentRequest): Int = client.countTokens(request).totalTokens
+
         override fun generateStream(request: GenerateContentRequest): Flow<NanoStreamChunk> =
             client.generateContentStream(request).map { resp ->
                 val c = resp.candidates.firstOrNull()

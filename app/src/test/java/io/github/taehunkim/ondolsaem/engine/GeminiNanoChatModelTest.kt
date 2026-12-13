@@ -22,15 +22,30 @@ import org.junit.Test
 
 class GeminiNanoChatModelTest {
 
+    @Test fun oversizedPromptDoesNotStartInference() = runBlocking {
+        val session = FakeSession(countedInput = 3500) { _, _ -> error("Inference must not start") }
+        val model = GeminiNanoChatModel(session, 4096)
+        try {
+            model.reply("test", "system", emptyList(), ChatTurn(TurnRole.USER, "prompt"), emptyList()).toList()
+            org.junit.Assert.fail("Expected a context limit error")
+        } catch (e: GenAiException) {
+            assertEquals(GenAiException.ErrorCode.REQUEST_TOO_LARGE, e.errorCode)
+        }
+        assertTrue(session.requests.isEmpty())
+    }
+
     private class FakeSession(
         override val supportsSystemPrompt: Boolean = true,
         override val supportsFunctionCalling: Boolean = true,
         override val tokenLimit: Int = 4096,
+        private val countedInput: Int? = null,
         private val responder: (request: GenerateContentRequest, callIndex: Int) -> List<NanoStreamChunk>,
     ) : NanoChatSession {
         val requests = mutableListOf<GenerateContentRequest>()
         var cleared = false
         var closed = false
+
+        override suspend fun inputTokens(request: GenerateContentRequest) = countedInput
 
         override fun generateStream(request: GenerateContentRequest): Flow<NanoStreamChunk> = flow {
             val idx = requests.size

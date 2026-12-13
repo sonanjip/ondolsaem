@@ -41,3 +41,7 @@ Apps signed with the same key as OndolSaem, or with a key listed in `app/src/mai
 | `com.google.android.apps.aicore.service.BIND_SERVICE` | Merged from `com.google.mlkit:genai-prompt` to bind Android AICore when Gemini Nano is used |
 
 Speech requests may include a language code; it is used only for local SenseVoice inference. It is not saved as a host-wide setting or sent over the network.
+
+
+After AICore reports a long Gemini Nano usage limit, OndolSaem keeps the next permitted attempt time locally.
+It uses this timestamp across clients and process restarts. The timestamp contains no prompts or responses.

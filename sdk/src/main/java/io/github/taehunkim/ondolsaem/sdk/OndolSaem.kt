@@ -21,7 +21,7 @@ object OndolSaem {
      * API level of this SDK: the contract it was built against. Bump it whenever a method, parcelable field or
      * category is added, and note the level on the new method ([Api]).
      */
-    const val API_VERSION = Api.V6
+    const val API_VERSION = Api.V7
 
     /** Release of this SDK (build.gradle.kts `version`). */
     val SDK_VERSION: String get() = BuildConfig.SDK_VERSION
@@ -40,6 +40,8 @@ object OndolSaem {
         const val V5 = 5
         /** Several yes/no, choice and score questions about one text in one call (IDecisionService.decide). */
         const val V6 = 6
+        /** Typed Gemini Nano inference errors and retry delays. */
+        const val V7 = 7
     }
 
     /** Requests a user is waiting for (chat, search queries) run before [PRIORITY_BACKGROUND] ones (indexing). */
@@ -78,6 +80,11 @@ object OndolSaem {
          * `SecurityException`, so clients built before it was added see a plain refusal (`NOT_ALLOWED`).
          */
         const val NOT_APPROVED = 6
+        const val MODEL_BUSY = 7
+        const val MODEL_QUOTA = 8
+        const val MODEL_FOREGROUND_REQUIRED = 9
+        const val INPUT_TOO_LONG = 10
+        const val MODEL_REJECTED = 11
     }
 
     /** Opens OndolSaem's list of apps waiting for approval. */

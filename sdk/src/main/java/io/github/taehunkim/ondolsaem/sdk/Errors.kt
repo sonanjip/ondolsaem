@@ -26,7 +26,19 @@ class HostUnavailableException(val reason: Reason, message: String? = null, caus
 }
 
 /** The host answered with an error (see [OndolSaem.Errors]). */
-class HostCallException(val code: Int, message: String?) : OndolSaemException(message)
+class HostCallException(val code: Int, message: String?) : OndolSaemException(
+    if (carriesDelay(code)) message?.substringAfter(':') else message,
+) {
+    /** Minimum time to wait before retrying, or zero when the host has no estimate. */
+    val retryDelayMillis: Long = if (carriesDelay(code)) {
+        message?.substringBefore(':')?.toLongOrNull()?.coerceAtLeast(0) ?: 0
+    } else 0
+
+    private companion object {
+        fun carriesDelay(code: Int): Boolean =
+            code == OndolSaem.Errors.MODEL_BUSY || code == OndolSaem.Errors.MODEL_QUOTA
+    }
+}
 
 /**
  * Binder only carries a few exception types and `ServiceSpecificException` is not public API, so host errors travel

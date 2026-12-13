@@ -1,6 +1,6 @@
 # Using OndolSaem from an app
 
-1. Depend on the SDK: `implementation("com.github.sonanjip:ondolsaem:sdk-v0.8.1")` (the version is the git tag) with `maven("https://jitpack.io")` in the repositories (or a composite build of a local checkout, see [development.md](development.md#working-with-a-client-app)). The SDK's manifest adds the `<queries>` entry for the host and the model-change receiver.
+1. Depend on the SDK: `implementation("com.github.sonanjip:ondolsaem:sdk-v0.9.0")` (the version is the git tag) with `maven("https://jitpack.io")` in the repositories (or a composite build of a local checkout, see [development.md](development.md#working-with-a-client-app)). The SDK's manifest adds the `<queries>` entry for the host and the model-change receiver.
    - Apps not signed with one of the host's keys must be approved by the user first. Their first call fails with `NOT_APPROVED` and OndolSaem shows a request; send the user there with `startActivity(OndolSaem.approvalIntent())` and retry after they return. A denied app gets the same reason. Clients built with SDK 0.1.0 see `NOT_ALLOWED` instead.
 2. Sign the app with the same key as OndolSaem, or add its certificate digest to the host's `allowed_signers.xml`.
 3. Create one `OndolSaemClient(context)` per process. It binds on first use and unbinds when idle.
@@ -42,6 +42,13 @@ if (client.supports(OndolSaem.Api.V6)) {
 - Use `PRIORITY_BACKGROUND` for bulk work so interactive requests from any app go first; background requests of several apps take turns, one request each.
 - Versions: the client exchanges versions with the host on every connection (`hostInfo()` returns the host's level, minimum client level and app version). Pass `minHostApi` to `OndolSaemClient` for the lowest host level your app works with; calls into newer levels are checked by the SDK. Handle `HOST_TOO_OLD` ("update OndolSaem") and `CLIENT_TOO_OLD` ("update this app"); use `supports(OndolSaem.Api.Vx)` to switch optional features off on older hosts.
 - Background work "when idle": `IdleRule` / `IdlePreset` (SDK 0.5.0) define idle the same way for every app: charging and the screen off for 10, 30 or 60 minutes at ≥ 90 %, 70–89 % or < 70 % battery (preset `NORMAL`; `FAST` 5/15/30, `RELAXED` 30/60/120). `IdleState(context)` reads the battery, the charger and the screen (`isIdle(preset)`, `screenOn()`); call `IdleState(this).watchScreen()` in `Application.onCreate` for exact screen-off times. Pattern used by Nunsori and Jogakbo: a 15-minute periodic WorkManager job with only the charging constraint, which returns at once unless `isIdle`, and stops its loop when `screenOn()`.
+
+For Gemini Nano errors (host API 7), inspect `HostCallException.code` and `retryDelayMillis` from model acquisition
+or chat. `MODEL_BUSY` signals short contention, `MODEL_QUOTA` signals an extended cooldown, and
+`MODEL_FOREGROUND_REQUIRED` asks the client to wait for an open screen. `INPUT_TOO_LONG` allows clients to split
+the affected input. `MODEL_REJECTED` exposes other AICore request failures. The SDK removes the wire delay
+prefix from the exception's display message. Hosts below API 7 can still answer using the original generic errors.
+See [AICore quotas and foreground rules](https://developers.google.com/ml-kit/genai#quota-per-application).
 
 ## Speech language (API 5, SDK 0.7.0 / host 0.9.0)
 

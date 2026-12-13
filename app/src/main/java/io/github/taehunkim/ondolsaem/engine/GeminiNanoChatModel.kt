@@ -100,6 +100,14 @@ class GeminiNanoChatModel internal constructor(
 
         for (round in 0 until MAX_TOOL_ROUNDS) {
             val request = buildRequest(effectiveSystem, contents, declarations)
+            if (tools.isEmpty() && history.isEmpty()) {
+                val input = session.inputTokens(request)
+                val limit = minOf(maxTokens, session.tokenLimit)
+                if (input != null && input > limit - request.maxOutputTokens) {
+                    throw GenAiException("Prompt and output exceed the Gemini Nano context window", null,
+                        GenAiException.ErrorCode.REQUEST_TOO_LARGE)
+                }
+            }
             val roundText = StringBuilder()
             val streamBuffer = StreamTextBuffer()
             val nativeCalls = LinkedHashSet<FunctionCall>()
