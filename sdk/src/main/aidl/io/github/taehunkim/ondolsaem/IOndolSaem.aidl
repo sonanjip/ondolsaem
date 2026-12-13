@@ -28,7 +28,11 @@ interface IOndolSaem {
      * client's API is below the host's minimum.
      */
     HostInfo hello(in ClientInfo client, IClientCallback callback) = 5;
-    void unregisterClient(IClientCallback callback) = 6;
+    /**
+     * oneway since SDK 0.8.1: it is sent when an idle client disconnects, when the host may be frozen, and Android
+     * kills a frozen process that gets a synchronous call. Same transaction id and arguments as before.
+     */
+    oneway void unregisterClient(IClientCallback callback) = 6;
     /**
      * Loads the category's model now and keeps it loaded until the lease is released or [clientToken] dies
      * (any Binder object of the client; the host watches it so a crashed client does not pin the model).

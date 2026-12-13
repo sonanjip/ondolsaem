@@ -7,6 +7,7 @@ import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.os.DeadObjectException
 import android.os.IBinder
+import android.os.RemoteException
 import android.util.Log
 import io.github.taehunkim.ondolsaem.ChatRequest
 import io.github.taehunkim.ondolsaem.ClientInfo
@@ -80,8 +81,8 @@ class HostLease internal constructor(private val startClose: () -> Job) : AutoCl
 }
 
 /**
- * Connection to the OndolSaem model host. Binds on first use, rebinds after the host process died (calls are
- * retried once, except chat), and unbinds after [idleUnbindMs] without calls or leases. All calls are suspend
+ * Connection to the OndolSaem model host. Binds on first use, rebinds after the host process died (connecting is
+ * tried up to three times; a call whose host died is retried once, except chat), and unbinds after [idleUnbindMs] without calls or leases. All calls are suspend
  * functions that run on [Dispatchers.IO]; they throw [HostUnavailableException] or [HostCallException].
  *
  * Versions: on every (re)connection the client sends its API level and SDK release (`hello`) and receives the
@@ -349,6 +350,8 @@ class OndolSaemClient(
                     JSONObject().put("name", it.name).put("description", it.description).put("parameters", JSONObject(it.parameters))
                 }).toString()
             }
+            // a cheap call that is retried: finds a frozen or dead host before the answer, which is not retried
+            call { it.apiVersion() }
             call(retry = false) { h ->
                 val svc = IChatService.Stub.asInterface(h.getCapability(OndolSaem.Categories.LLM) ?: throw missing(OndolSaem.Categories.LLM))
                 service = svc
@@ -399,7 +402,7 @@ class OndolSaemClient(
     /** Runs [block] against a connected host on the IO dispatcher; reconnects and retries once if the host died. */
     suspend fun <T> call(retry: Boolean = true, minApi: Int = OndolSaem.Api.V1, block: (IOndolSaem) -> T): T = withContext(Dispatchers.IO) {
         begin()
-        try { attempt(retry, minApi, block) } finally { end() }
+        try { attempt(retry, minApi, block) } catch (e: HostUnavailableException) { Log.w(TAG, "host unavailable: ${e.reason}", e); throw e } finally { end() }
     }
 
     private suspend fun <T> attempt(retry: Boolean, minApi: Int, block: (IOndolSaem) -> T): T {
@@ -418,6 +421,7 @@ class OndolSaemClient(
                 lock.withLock { if (host === h) disconnectLocked() }
                 if (!retry || attempt++ > 0) throw HostUnavailableException(HostUnavailableException.Reason.NO_ANSWER, "host died", e)
                 Log.w(TAG, "host died, reconnecting")
+                delay(HOST_RETRY_DELAYS_MS.first())
             } catch (e: IllegalStateException) {
                 throw HostErrors.decode(e) ?: e
             } catch (e: SecurityException) {
@@ -428,11 +432,16 @@ class OndolSaemClient(
 
     private suspend fun connect(): IOndolSaem = lock.withLock {
         host?.takeIf { it.asBinder().isBinderAlive }?.let { return@withLock it }
+        retryOnHostDeath { connectOnceLocked() }
+    }
+
+    private suspend fun connectOnceLocked(): IOndolSaem {
         disconnectLocked()
         if (!isInstalled()) throw HostUnavailableException(HostUnavailableException.Reason.NOT_INSTALLED)
-        val h = withTimeoutOrNull(connectTimeoutMs) { bind() }
-            ?: run { disconnectLocked(); throw HostUnavailableException(HostUnavailableException.Reason.NO_ANSWER, "bind timeout") }
+        val h: IOndolSaem
         try {
+            h = withTimeoutOrNull(connectTimeoutMs) { bind() }
+                ?: throw HostUnavailableException(HostUnavailableException.Reason.NO_ANSWER, "bind timeout")
             val hostApi = h.apiVersion()
             if (hostApi < minHostApi) {
                 throw HostUnavailableException(HostUnavailableException.Reason.HOST_TOO_OLD, "OndolSaem API $hostApi, need $minHostApi")
@@ -450,13 +459,17 @@ class OndolSaemClient(
         } catch (e: SecurityException) {
             disconnectLocked()
             throw HostErrors.refusal(e)
-        } catch (e: DeadObjectException) {
+        } catch (e: RemoteException) {
+            // the handshake's parcels are tiny: any binder failure here means the process is gone
+            Log.w(TAG, "host died while connecting", e)
             disconnectLocked()
-            throw HostUnavailableException(HostUnavailableException.Reason.NO_ANSWER, "host died", e)
+            throw HostDiedException(e)
+        } catch (e: HostDiedException) {
+            disconnectLocked(); throw e
         }
         host = h
         _connected.value = true
-        h
+        return h
     }
 
     private suspend fun bind(): IOndolSaem = suspendCancellableCoroutine { cont ->
@@ -470,7 +483,7 @@ class OndolSaemClient(
             }
             override fun onBindingDied(name: ComponentName?) {
                 host = null; _connected.value = false
-                if (cont.isActive) cont.resumeWithException(HostUnavailableException(HostUnavailableException.Reason.NO_ANSWER, "binding died"))
+                if (cont.isActive) cont.resumeWithException(HostDiedException(null))
                 else {
                     val self = this
                     scope.launch { lock.withLock { if (connection === self) disconnectLocked() } }
