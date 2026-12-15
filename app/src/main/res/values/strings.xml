@@ -212,7 +212,8 @@
     <string name="perf_ui">Screen first</string>
     <string name="perf_ui_desc">Background work always pauses between items. Indexing takes about twice as long.</string>
     <string name="dash_loaded_model">Loaded now</string>
-    <string name="nano_fallback_title">Use another model at the usage limit</string>
+    <string name="nano_fallback_title">Use another model at the usage limit or for long input</string>
+    <string name="nano_fallback_help">When Gemini Nano is at its usage limit, or refuses a request as too long, the model chosen here answers instead.</string>
     <string name="nano_fallback_none_installed">No other chat model is installed. Download one below first.</string>
     <string name="nano_fallback_pick">Choose the model to use.</string>
     <string name="nano_fallback_no_images">Not used for requests with images</string>

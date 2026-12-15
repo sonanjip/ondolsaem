@@ -383,6 +383,7 @@ class HostServiceTest {
     private class NamedChat(private val name: String) : ChatModel {
         override val supportsImages = true
         var limit = false
+        var tooLarge = false
         var sayFirst = false
         var toolFirst = false
         var calls = 0
@@ -391,6 +392,7 @@ class HostServiceTest {
                 calls++
                 if (toolFirst) tools.first().execute(JSONObject())
                 if (sayFirst) emit(ChatEvent.Token("partial "))
+                if (tooLarge) throw GenAiException("too large", null, GenAiException.ErrorCode.REQUEST_TOO_LARGE)
                 if (limit) throw GenAiException("limit", null, GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED)
                 emit(ChatEvent.Token(name))
             }
@@ -419,6 +421,23 @@ class HostServiceTest {
         try { block(); fail("expected MODEL_QUOTA") } catch (e: HostCallException) {
             assertEquals(OndolSaem.Errors.MODEL_QUOTA, e.code)
         }
+    }
+
+    @Test fun aRequestNanoRefusesAsTooLongIsAnsweredByTheFallbackOnce() = runBlocking {
+        useNano(fallback = true)
+        nano.tooLarge = true
+        assertEquals("gemma", ask())
+        assertEquals("no cooldown follows", 0L, runtime.nanoQuota.remaining())
+        nano.tooLarge = false
+        assertEquals("the next request goes back to Nano", "nano", ask())
+    }
+
+    @Test fun aTooLongRequestIsReportedWithoutAFallback() = runBlocking {
+        useNano(fallback = false)
+        nano.tooLarge = true
+        try { ask(); fail("expected INPUT_TOO_LONG") } catch (e: HostCallException) {
+            assertEquals(OndolSaem.Errors.INPUT_TOO_LONG, e.code)
+        } finally { nano.tooLarge = false }
     }
 
     @Test fun theFallbackAnswersUntilTheUsageLimitResets() = runBlocking {

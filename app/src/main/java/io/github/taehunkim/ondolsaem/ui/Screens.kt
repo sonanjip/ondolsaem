@@ -377,6 +377,7 @@ private fun NanoFallbackOption(on: Boolean, selectedId: String, installed: List<
             Text(stringResource(R.string.nano_fallback_title), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
             Switch(checked = on, onCheckedChange = null)
         }
+        Text(stringResource(R.string.nano_fallback_help), style = MaterialTheme.typography.bodySmall)
         if (!on) return@Column
         if (installed.isEmpty()) {
             Text(stringResource(R.string.nano_fallback_none_installed), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)

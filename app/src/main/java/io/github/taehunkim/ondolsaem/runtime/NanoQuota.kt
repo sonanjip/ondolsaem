@@ -26,6 +26,9 @@ class NanoQuota(private val prefs: SharedPreferences) {
 
         fun isLimit(e: GenAiException) = e.errorCode == GenAiException.ErrorCode.PER_APP_BATTERY_USE_QUOTA_EXCEEDED
 
+        /** Gemini Nano refused this one request as too long for its context window; no cooldown follows. */
+        fun isTooLarge(e: GenAiException) = e.errorCode == GenAiException.ErrorCode.REQUEST_TOO_LARGE
+
         /** How long AICore asks to wait; an hour when it does not say. */
         fun waitMillis(e: GenAiException): Long = e.retryDelay?.toMillis()?.takeIf { it > 0 } ?: DEFAULT_WAIT_MS
     }

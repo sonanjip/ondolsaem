@@ -243,9 +243,11 @@ class ModelRuntime(
     }
 
     /** The model to answer with now: the chosen one, or the fallback while Gemini Nano is at its usage limit. */
-    private suspend fun routeChat(images: Boolean): ModelSpec {
+    private suspend fun routeChat(images: Boolean, tooLarge: Boolean = false): ModelSpec {
         val spec = requireSpec(Categories.LLM)
         if (spec.source !is ModelSource.AiCore) return spec
+        // Gemini Nano refused this request as too long: the fallback answers this one request only.
+        if (tooLarge) return nanoFallback(images) ?: spec
         val remaining = nanoQuota.remaining()
         if (remaining <= 0) return spec
         return nanoFallback(images) ?: throw NanoCooldownException(remaining)
@@ -297,12 +299,13 @@ class ModelRuntime(
         }
         val images = user.images.isNotEmpty()
         var retried = false
+        var tooLarge = false
         while (true) {
             evictIdleHeavyModels(Categories.LLM)
             var lease: Lease<ChatModel>? = null
             try {
                 val model = chatSwitch.withLock {
-                    val spec = routeChat(images)
+                    val spec = routeChat(images, tooLarge)
                     replying = spec
                     loadChat(spec, owner).also { lease = it }.value
                 }
@@ -312,10 +315,12 @@ class ModelRuntime(
                 }
                 return
             } catch (e: GenAiException) {
-                if (!NanoQuota.isLimit(e)) throw e
-                nanoQuota.record(e)
+                val limit = NanoQuota.isLimit(e)
+                if (!limit && !NanoQuota.isTooLarge(e)) throw e
+                if (limit) nanoQuota.record(e)
                 if (started || retried || nanoFallback(images) == null) throw e
                 retried = true
+                tooLarge = !limit
             } finally {
                 withContext(NonCancellable) {
                     chatSwitch.withLock { replying = null }
