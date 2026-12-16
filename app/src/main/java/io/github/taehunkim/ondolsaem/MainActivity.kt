@@ -67,17 +67,15 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         route(intent)
         setContent {
-            val scheme = if (isSystemInDarkTheme()) darkColorScheme(primary = Warm, secondary = Spring)
-            else lightColorScheme(primary = Warm, secondary = Spring)
-            MaterialTheme(colorScheme = scheme) {
+            io.github.taehunkim.ondolsaem.ui.theme.AppTheme {
                 val vm: HostViewModel = viewModel()
                 val settings = (application as OndolSaemApp).container.settings
                 val onboarded by settings.onboardingDone.collectAsState(initial = null)
-                if (onboarded == null) return@MaterialTheme
+                if (onboarded == null) return@AppTheme
                 if (onboarded == false) {
                     val scope = androidx.compose.runtime.rememberCoroutineScope()
                     io.github.taehunkim.ondolsaem.ui.OnboardingScreen(vm) { scope.launch { settings.setOnboardingDone(true) } }
-                    return@MaterialTheme
+                    return@AppTheme
                 }
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 val wanted by requestedTab

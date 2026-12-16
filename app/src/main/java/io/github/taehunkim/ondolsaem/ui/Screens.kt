@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -68,10 +70,19 @@ fun formatBytes(b: Long): String = when {
 fun formatKb(kb: Long) = formatBytes(kb * 1024)
 
 @Composable
-private fun SectionCard(title: String, content: @Composable () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+private fun SectionCard(title: String, highlighted: Boolean = false, content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        shape = MaterialTheme.shapes.large,
+        colors = CardDefaults.cardColors(
+            containerColor = if (highlighted) MaterialTheme.colorScheme.primaryContainer
+            else MaterialTheme.colorScheme.surfaceContainerLow,
+            contentColor = if (highlighted) MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurface,
+        ),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleLarge)
             content()
         }
     }
@@ -113,23 +124,27 @@ fun DashboardScreen(vm: HostViewModel) {
             }
         }
         item {
-            SectionCard(stringResource(R.string.dash_device)) {
+            SectionCard(stringResource(R.string.dash_device), highlighted = true) {
+                Text(
+                    stringResource(R.string.dash_memory_summary, formatBytes(mem.deviceAvail), formatBytes(mem.deviceTotal)),
+                    style = MaterialTheme.typography.headlineMedium,
+                )
                 val used = (mem.deviceTotal - mem.deviceAvail).coerceAtLeast(0)
                 LinearProgressIndicator(
                     progress = { if (mem.deviceTotal > 0) used.toFloat() / mem.deviceTotal else 0f },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                KeyValue(stringResource(R.string.dash_available), "${formatBytes(mem.deviceAvail)} / ${formatBytes(mem.deviceTotal)}")
                 KeyValue(stringResource(R.string.dash_low_threshold), formatBytes(mem.deviceThreshold))
                 if (mem.lowMemory) Text(stringResource(R.string.dash_low_memory), color = MaterialTheme.colorScheme.error)
             }
         }
         item {
-            SectionCard(stringResource(R.string.dash_process)) {
-                KeyValue(stringResource(R.string.dash_total), formatKb(mem.processPssKb))
-                KeyValue(stringResource(R.string.dash_native), formatKb(mem.nativeKb))
-                KeyValue(stringResource(R.string.dash_graphics), formatKb(mem.graphicsKb))
-                KeyValue(stringResource(R.string.dash_java), formatKb(mem.javaKb))
+            SectionCard(stringResource(R.string.dash_readiness)) {
+                Text(
+                    stringResource(R.string.dash_loaded_roles, resident.values.count { it != null }, ModelCategories.all.size),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
         }
         items(ModelCategories.all, key = { it.id }) { cat ->
@@ -159,6 +174,14 @@ fun DashboardScreen(vm: HostViewModel) {
                 }
             }
         }
+        item {
+            SectionCard(stringResource(R.string.dash_process)) {
+                KeyValue(stringResource(R.string.dash_total), formatKb(mem.processPssKb))
+                KeyValue(stringResource(R.string.dash_native), formatKb(mem.nativeKb))
+                KeyValue(stringResource(R.string.dash_graphics), formatKb(mem.graphicsKb))
+                KeyValue(stringResource(R.string.dash_java), formatKb(mem.javaKb))
+            }
+        }
     }
 }
 
@@ -167,6 +190,7 @@ fun DashboardScreen(vm: HostViewModel) {
 @Composable
 fun ModelsScreen(vm: HostViewModel) {
     val states by vm.modelStates.collectAsState()
+    val resident by vm.resident.collectAsState()
     val active by vm.activeIds.collectAsState()
     val residency by vm.residency.collectAsState()
     val ctx by vm.chatContext.collectAsState()
@@ -195,15 +219,17 @@ fun ModelsScreen(vm: HostViewModel) {
                 }
                 if (cat.id == io.github.taehunkim.ondolsaem.sdk.OndolSaem.Categories.LLM) {
                     Text(stringResource(R.string.models_chat_context), style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         HostSettings.CHAT_CONTEXT_CHOICES.forEach { n ->
                             FilterChip(selected = ctx == n, onClick = { vm.setChatContext(n) }, label = { Text("$n") })
                         }
                     }
                 }
                 ModelCatalog.ofCategory(cat.id).forEach { spec ->
+                    HorizontalDivider()
                     ModelRow(
                         spec, states[spec.id] ?: ModelState.NotInstalled, active[cat.id] == spec.id,
+                        loaded = resident[cat.id]?.key?.substringBefore('|') == spec.id,
                         onSelect = {
                             if (active[cat.id] != spec.id) {
                                 if (cat.changeImpact == ChangeImpact.NONE) vm.select(cat.id, spec.id) else switchTo = cat to spec
@@ -272,7 +298,7 @@ fun ModelsScreen(vm: HostViewModel) {
 
 @Composable
 private fun ModelRow(
-    spec: ModelSpec, state: ModelState, selected: Boolean,
+    spec: ModelSpec, state: ModelState, selected: Boolean, loaded: Boolean,
     onSelect: () -> Unit, onDownload: () -> Unit, onCancel: () -> Unit, onDelete: () -> Unit,
 ) {
     val usable = state is ModelState.Installed
@@ -285,7 +311,14 @@ private fun ModelRow(
                 enabled = spec.source !is ModelSource.Planned && !(isAiCore && state is ModelState.Unavailable),
             )
             Column(Modifier.weight(1f)) {
-                Text(spec.displayName, style = MaterialTheme.typography.bodyLarge)
+                Text(spec.displayName, style = MaterialTheme.typography.titleMedium)
+                if (loaded || selected) {
+                    Text(
+                        stringResource(if (loaded) R.string.model_loaded else R.string.model_active),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
                 val shared = (spec.source as? ModelSource.SharedWith)?.let { s -> listOfNotNull(s.modelId, s.also).mapNotNull { ModelCatalog.byId(it)?.displayName } }
                 val sizeLabel = spec.sizeBytes?.let(::formatBytes)
                     ?: shared?.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.model_shared_with, it.joinToString(" + ")) }

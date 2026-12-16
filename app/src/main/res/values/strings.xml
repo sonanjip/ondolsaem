@@ -217,4 +217,9 @@
     <string name="nano_fallback_none_installed">No other chat model is installed. Download one below first.</string>
     <string name="nano_fallback_pick">Choose the model to use.</string>
     <string name="nano_fallback_no_images">Not used for requests with images</string>
+    <string name="dash_memory_summary">%1$s free of %2$s</string>
+    <string name="dash_readiness">Model readiness</string>
+    <string name="dash_loaded_roles">%1$d of %2$d roles loaded</string>
+    <string name="model_active">Selected</string>
+    <string name="model_loaded">Loaded</string>
 </resources>

@@ -216,4 +216,9 @@
     <string name="nano_fallback_none_installed">설치된 다른 채팅 모델이 없습니다. 아래에서 먼저 다운로드하세요.</string>
     <string name="nano_fallback_pick">사용할 모델을 선택하세요.</string>
     <string name="nano_fallback_no_images">이미지가 있는 요청에는 사용하지 않음</string>
+    <string name="dash_memory_summary">%2$s 중 %1$s 사용 가능</string>
+    <string name="dash_readiness">모델 준비 상태</string>
+    <string name="dash_loaded_roles">%2$d개 역할 중 %1$d개 로드됨</string>
+    <string name="model_active">선택됨</string>
+    <string name="model_loaded">로드됨</string>
 </resources>

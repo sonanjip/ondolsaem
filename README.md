@@ -9,10 +9,10 @@ The name joins *ondol* (온돌, the floor heating that warms a whole house from 
 - **SAEM**: Shared AI Engine Manager
 
 <p>
-<img src="docs/images/demo.gif" width="260" alt="OndolSaem loads a model on request, lists the downloaded models and shows which apps use them">
+<img src="docs/images/demo.gif" width="260" alt="Check available memory, load the OCR engine, and open the Apps tab.">
 </p>
 
-*One model in memory for every app: load on demand, the model catalog, and the connected apps.*
+*Check available memory, load the OCR engine, and open the Apps tab.*
 
 Status: early development (0.9.0). The first client is [Nunsori / 눈소리](https://github.com/sonanjip/nunsori), an on-device semantic search app.
 
@@ -21,14 +21,14 @@ Status: early development (0.9.0). The first client is [Nunsori / 눈소리](htt
 | Feature | Description |
 |---|---|
 | Speech recognition | SenseVoice with per-request automatic/Korean/English/Japanese/Mandarin/Cantonese hints (API 5, SDK 0.7.0). Existing clients retain automatic detection. |
-| Model categories | Each category has a short description and curated models; one downloaded model is the category default |
+| Model categories | Browse curated models by role. Labels distinguish selected and loaded models alongside installation and download status. |
 | Chat LLM | Supports LiteRT-LM models (Gemma 4 E2B/E4B, Qwen3.5 2B VL, LFM3 VL/Omni 2B) and **Gemini Nano via Android AICore** on supported devices (text & images, ~1.1–1.5 GB system RAM, minimal host memory overhead). Optionally, while Gemini Nano is at its usage limit, an installed chat model answers instead |
 | Downloads | Warning before downloading on a metered network (mobile data or metered Wi-Fi), with a "wait for Wi-Fi" option |
 | Model changes | Changing an embedding model warns which apps must re-embed their data; client apps are notified right away or on their next connection |
 | Residency | Per category: keep loaded, unload right after use, or unload after N minutes. Unloaded models are loaded again on the next request. If Android refuses to keep the host running in the background, a notification and a dashboard card offer to turn off battery optimization |
 | Performance mode | Settings: *Automatic* (default), *Models first* or *Screen first*. Background requests (indexing) rest between items so the phone's UI stays responsive: in Automatic only while the screen is on (full speed with it off or on Always on Display), and more when the phone is hot. Chat and searches never rest |
 | First run | A short guide: what OndolSaem is, connected apps, recommended models to download (740M embedding with audio by default), notifications |
-| Dashboard | Device memory, the host's memory use, loaded models and which apps hold them |
+| Dashboard | Available device memory and the count of loaded model roles first, then per-role details, client holders and host process memory |
 | Apps | Apps that use the host, their categories and request statistics; own apps (same signing key or an allowed key) connect directly; other apps ask first and are allowed, denied or revoked here |
 | Decisions | Category *Decisions*: a multilingual (Korean too) natural language inference model answers whether a text or image matches a topic or condition, with a probability. Apps use it to tag notes and to check new files for scheduled tasks. Models include mDeBERTa-v3 (325 MB int8 converted on-device, or 4-bit) for text, LiquidAI d1-Omni 2B (~1.95 GB after on-device int8 conversion) for direct multimodal entailment (evaluates images directly without requiring OCR), and two models that reuse files already downloaded for other categories through MediaPipe Decision Maker: Gemma 4 E2B (the chat model; the most accurate), EmbeddingGemma 2 (the embedding model; the fastest), and the two chained (EmbeddingGemma answers, Gemma re-checks only what it is unsure about). Since API 6 one call asks several yes/no, one-of-several (choice) and rubric (score) questions about a text ([evaluation](docs/decision-eval.md)) |
 | Image generation | Category *Image generation*: on-device text-to-image synthesis using Iris 3B Turbo (768×768 px, ~7.2 GB after on-device int8 conversion of the text encoder and embedding table). Unloads immediately after use to minimize memory footprint. Served over AIDL to client apps (e.g. Malbotdari) |
